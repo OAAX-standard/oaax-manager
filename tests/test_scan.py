@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import cli, scan as scanmod
+from oaax_manager import api, cli, scan as scanmod
 from oaax_manager.index import load_index
 from oaax_manager.system import NOT_FOUND, TIMED_OUT, PciDevice, System
 
@@ -409,8 +409,8 @@ def run(*argv):
 def machine(monkeypatch):
     def use(**kw):
         fake = Fake(**{"libs": BASE_LIBS, **kw})
-        monkeypatch.setattr(cli, "System", lambda: fake)
-        monkeypatch.setattr(cli, "host_platform", lambda: (fake.os, fake.arch))  # fetch resolves the platform itself: pin it, or macOS runners differ
+        monkeypatch.setattr(api, "System", lambda: fake)
+        monkeypatch.setattr(api, "host_platform", lambda: (fake.os, fake.arch))  # fetch resolves the platform itself: pin it, or macOS runners differ
     return use
 
 
@@ -429,7 +429,7 @@ def test_scan_json_is_the_only_thing_on_stdout(machine, capsys):
 
 
 def test_scan_on_macos_is_a_clean_error(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "System", lambda: Fake(os="macos"))
+    monkeypatch.setattr(api, "System", lambda: Fake(os="macos"))
     assert run() == 1 and "cannot scan macos" in capsys.readouterr().err
 
 
@@ -444,8 +444,8 @@ def test_variant_auto_fetches_the_build_scan_recommends(server, make_index, monk
         make_tar(root / f"rt/cuda{cuda}.tar.gz", {"libRuntimeLibrary.so": bytes([cuda])})
     index = make_index([entry(root, f"rt/cuda{c}.tar.gz", vendor="nvidia-ort", variant=f"cuda{c}") for c in (12, 13)])
     # driver 535 and CUDA 12 libraries: cuda13 would be refused, cuda12 is right
-    monkeypatch.setattr(cli, "System", lambda: Fake(libs=BASE_LIBS + CUDA12, pci=A4000, cmds=gpu(driver="535.104.05", cuda="12.2")))
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "System", lambda: Fake(libs=BASE_LIBS + CUDA12, pci=A4000, cmds=gpu(driver="535.104.05", cuda="12.2")))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "out"
     assert cli.main(["--index", str(index), "fetch", "runtime", "nvidia-ort", "--variant", "auto", "-o", str(out)]) == 0
     assert (out / "runtime-nvidia-ort-2.0.0-linux-x86_64-cuda12" / "libRuntimeLibrary.so").read_bytes() == bytes([12])

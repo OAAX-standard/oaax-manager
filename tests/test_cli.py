@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import cli
+from oaax_manager import api, cli
 from oaax_manager.index import load_index
 
 
@@ -32,7 +32,7 @@ def bucket(server, make_index):
 
 
 def host(monkeypatch, os_="linux", arch="x86_64"):
-    monkeypatch.setattr(cli, "host_platform", lambda: (os_, arch))
+    monkeypatch.setattr(api, "host_platform", lambda: (os_, arch))
 
 
 def test_list_marks_host_runtimes(bucket, monkeypatch, capsys):

@@ -11,13 +11,14 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .errors import OaaxError
 from .system import NOT_FOUND, TIMED_OUT, System
 
 DOCS = "https://docs.oaax.org"
 Version = tuple  # (major, minor, ...) as ints
 
 
-class ScanError(Exception):
+class ScanError(OaaxError):
     """The machine cannot be scanned (an OS without any OAAX runtime)."""
 
 
@@ -63,6 +64,9 @@ class Report:
     machine: str
     docker: bool
     chips: list
+
+    def to_dict(self) -> dict:
+        return to_dict(self)
 
     def runtime(self, vendor: str) -> Optional[Runtime]:
         return next((r for c in self.chips for r in c.runtimes if r.vendor == vendor), None)

@@ -14,7 +14,7 @@ import threading
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import cli, download
+from oaax_manager import api, cli, download
 from oaax_manager.download import FetchError, fetch_lock, safe_extract
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
@@ -42,7 +42,7 @@ def bucket(server, make_index):
 
 @pytest.fixture(autouse=True)
 def linux_host(monkeypatch):
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     monkeypatch.setattr(download.time, "sleep", lambda s: None)
 
 
@@ -553,7 +553,7 @@ def test_a_symlinked_part_is_not_resumed_into(bucket, tmp_path, monkeypatch):
     out = tmp_path / "o"
     out.mkdir()
     (out / "tool-2.0.0.tar.part").symlink_to(victim)
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 0
     assert victim.read_text() == "PRECIOUS\n"
     assert (out / "tool-2.0.0.tar").read_bytes() == b"docker-image" * 1000
@@ -585,7 +585,7 @@ def test_a_planted_extracting_entry_is_replaced_not_followed(bucket, tmp_path, m
         target.symlink_to(elsewhere)
     else:
         target.write_text("junk")
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 0
     assert list(elsewhere.iterdir()) == []
     assert (out / "runtime-cpu-2.0.0-linux-x86_64" / "libRuntimeLibrary.so").read_bytes() == b"so"
@@ -732,7 +732,7 @@ def _two_version_index(server, make_index, tmp_path, variants_new, variants_old)
 def test_a_variant_error_lists_the_real_variants_for_the_platform(server, make_index, tmp_path, monkeypatch, capsys):
     """A12a: the README's `--variant cuda12` example on another platform said only "no runtime with variant"."""
     index = _two_version_index(server, make_index, tmp_path, ["hailort4.18.0", "hailort4.19.0"], ["hailort4.17.0"])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert run(index, "fetch", "runtime", "hailo", "--variant", "cuda99") == 1
     err = capsys.readouterr().err
     assert "variant 'cuda99' for linux-x86_64" in err and "hailort4.17.0, hailort4.18.0, hailort4.19.0" in err and "--os/--arch" in err
@@ -741,7 +741,7 @@ def test_a_variant_error_lists_the_real_variants_for_the_platform(server, make_i
 def test_the_variant_is_filtered_before_the_newest_version_is_picked(server, make_index, tmp_path, monkeypatch, capsys):
     """A12b: hailort4.17.0 exists only in 2.0.0; the newest version (2.1.0) lacks it, which used to read "no such variant"."""
     index = _two_version_index(server, make_index, tmp_path, ["hailort4.18.0", "hailort4.19.0"], ["hailort4.17.0", "hailort4.18.0"])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
     assert run(index, "fetch", "runtime", "hailo", "--variant", "hailort4.17.0", "-o", str(out)) == 0
     assert (out / "runtime-hailo-2.0.0-linux-x86_64-hailort4.17.0" / "libRuntimeLibrary.so").exists()
@@ -997,7 +997,7 @@ def test_b7_an_archive_without_a_regular_file_installs_nothing(server, make_inde
     (root / "rt").mkdir()
     _tar_with(root / "rt/empty.tar.gz", lambda t: (_add(t, "d", kind=tarfile.DIRTYPE), _add(t, "link", kind=tarfile.SYMTYPE, linkname="d")))
     index = make_index([entry(root, "rt/empty.tar.gz")])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
     assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 1
     assert "contains no file" in capsys.readouterr().err
@@ -1009,7 +1009,7 @@ def test_b7_hard_links_are_counted_the_same_on_the_first_run_and_the_rerun(serve
     (root / "rt").mkdir()
     _tar_with(root / "rt/hl.tar.gz", lambda t: (_add(t, "libRuntimeLibrary.so", b"so"), _add(t, "copy.so", kind=tarfile.LNKTYPE, linkname="libRuntimeLibrary.so")))
     index = make_index([entry(root, "rt/hl.tar.gz")])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
     assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 0
     first = capsys.readouterr().out
@@ -1051,10 +1051,10 @@ def test_b11_an_existing_toolchain_of_another_size_is_not_hashed_and_the_part_co
     out.mkdir()
     (out / "tool-2.0.0.tar").write_bytes(b"wrong size")
     (out / "tool-2.0.0.tar.part").write_bytes(b"x" * 5000)
-    monkeypatch.setattr(cli, "sha256_file", lambda p: pytest.fail("a file of another size was hashed"))
+    monkeypatch.setattr(api, "sha256_file", lambda p: pytest.fail("a file of another size was hashed"))
     needed = []
-    real = cli.check_disk_space
-    monkeypatch.setattr(cli, "check_disk_space", lambda d, n: (needed.append(n), real(d, n))[1])
+    real = api.check_disk_space
+    monkeypatch.setattr(api, "check_disk_space", lambda d, n: (needed.append(n), real(d, n))[1])
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 0
     assert needed == [12000 - 5000]
 
@@ -1068,7 +1068,7 @@ def test_b11_a_rerun_says_it_is_checking(fetched, capsys):
 
 def test_b12_an_unknown_version_lists_the_versions_that_exist(server, make_index, tmp_path, monkeypatch, capsys):
     index = _two_version_index(server, make_index, tmp_path, ["hailort4.18.0"], ["hailort4.18.0"])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert run(index, "fetch", "runtime", "hailo", "--artifact-version", "2.0") == 1
     assert "Versions available for linux-x86_64: 2.0.0, 2.1.0" in capsys.readouterr().err
 
@@ -1129,7 +1129,7 @@ def test_a_read_only_output_directory_does_not_blame_a_link(tmp_path):
 # adversary final pass: E4 (Ctrl-C during extraction), E7 (piped output order), E8 (proxy hint)
 def test_ctrl_c_during_extraction_removes_the_temp_dir_and_keeps_the_verified_archive(bucket, tmp_path, monkeypatch, capsys):
     """E4: `<dest>.extracting` was left behind and the verified archive deleted, so a 1 GB runtime was downloaded again after every Ctrl-C."""
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
 
     def interrupted(*args, **kwargs):
@@ -1141,9 +1141,9 @@ def test_ctrl_c_during_extraction_removes_the_temp_dir_and_keeps_the_verified_ar
     archives = list(out.glob("runtime-*.tar.gz"))
     assert len(archives) == 1
     monkeypatch.undo()
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     monkeypatch.setattr(download, "download", lambda *a, **k: pytest.fail("the verified archive must be reused, not downloaded again"))
-    monkeypatch.setattr(cli, "download", download.download)
+    monkeypatch.setattr(api, "download", download.download)
     capsys.readouterr()
     assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 0
     assert "verified archive left by an earlier run" in capsys.readouterr().out

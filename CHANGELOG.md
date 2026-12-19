@@ -2,6 +2,11 @@
 
 All notable changes to oaax-manager. Versions follow [semver](https://semver.org/); the artifact index (`index.json`) is part of each release.
 
+## [Unreleased]
+
+- Python API: `find`, `fetch`, `artifacts`, `scan_machine`, `runtime_library`, `load_index(path, base_url=)`, and the error classes `OaaxError`, `ResolveError` and `FetchError`. Functions return values and print nothing (`fetch(..., log=print)` shows progress). The CLI now calls the same functions; its behaviour and output are unchanged. The public names are `oaax_manager.__all__` and follow semantic versioning.
+- Internal: `OaaxError` is the base of every error the package raises on purpose; `Report.to_dict()`.
+
 ## [0.2.0] - 2026-10-30
 
 - `oaax-manager scan [--vendor V] [--json]`: which accelerators this machine has (CPU, Intel, NVIDIA incl. Jetson and DGX Spark, Hailo, DeepX; Linux and Windows) and whether an OAAX runtime can use them: driver, OS, glibc, libraries and versions are checked against the requirements of the OAAX docs, the first fix is named, and the `fetch` command is printed. Read-only: no root, nothing installed or loaded, tools run from an empty temporary directory.

@@ -60,6 +60,25 @@ NVIDIA  NOT USABLE  NVIDIA GPU (PCI 10de:24b0)
 - **Rules** are the "Requirements" of each chip's page on [docs.oaax.org](https://docs.oaax.org). It tests what the docs list; a library installed where the loader does not look (`LD_LIBRARY_PATH` counts, other paths do not) shows as missing: choose `--variant` yourself then.
 - **Not covered**: chips without an OAAX 2.0 runtime in the index (SiMa, MediaTek, ...), macOS, and a real model run (use [`oaax-conformance`](https://pypi.org/project/oaax-conformance/)).
 
+## Use it from Python
+
+Everything the command line does is available as a library (the CLI is built on it). The functions return values and print nothing:
+
+```python
+from oaax_manager import find, fetch, runtime_library, scan_machine
+
+report = scan_machine()                         # which accelerators are here; report.to_dict() is the `scan --json` output
+artifact = find("runtime", "intel")             # one index entry; ResolveError says what to specify if it is ambiguous
+path = fetch(artifact, "downloads")             # verified download, runtimes extracted; returns the path
+library = runtime_library(path)                 # libRuntimeLibrary.so / RuntimeLibrary.dll
+```
+
+- `find(kind, vendor, version=, variant=, os=, arch=)` takes the same choices as `fetch` on the command line, including `variant="auto"`; `artifacts(kind=, vendor=)` lists the index.
+- `fetch(artifact, output, force=, log=)` is silent unless you pass `log` (for example `log=print`, which also shows the progress bar).
+- Errors derive from `OaaxError` (`ResolveError`, `FetchError`).
+- To test against another store, `load_index("index.json", base_url="http://127.0.0.1:8000")` and pass `index=` to `find`; a local directory can be served with `python -m http.server`.
+- The names in `oaax_manager.__all__` are the public API and follow semantic versioning.
+
 ## What it guarantees
 
 **Integrity**

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from .errors import OaaxError
+
 ARCH_ALIASES = {"amd64": "x86_64", "x86_64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 OS_NAMES = {"linux": "linux", "windows": "windows", "darwin": "macos"}
 
@@ -23,7 +25,7 @@ KINDS = ("runtime", "toolchain", "wheel")
 OSES = ("linux", "windows", "macos", "any")
 
 
-class IndexError_(Exception):
+class IndexError_(OaaxError):
     """The index file is unreadable or malformed."""
 
 
@@ -78,12 +80,13 @@ def validate_entry(a: dict) -> None:
             raise ValueError(f"invalid {field} in entry {a.get('key')!r}")
 
 
-def load_index(path: Path | None = None) -> list[Artifact]:
-    """Load the packaged index, or the file at `path` (used for tests and mirrors)."""
+def load_index(path: Path | None = None, *, base_url: str | None = None) -> list[Artifact]:
+    """Load the packaged index, or the file at `path`; `base_url` replaces the store address (a mirror, or a local
+    server such as `python -m http.server` for tests). The same rules apply: https, or http on localhost."""
     try:
         text = path.read_text() if path else resources.files("oaax_manager").joinpath("index.json").read_text()
         data = json.loads(text)
-        base = data["base_url"].rstrip("/")
+        base = (base_url or data["base_url"]).rstrip("/")
         parsed = urlparse(base)
         if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")):
             raise ValueError(f"base_url must be https (http only for localhost): {base}")

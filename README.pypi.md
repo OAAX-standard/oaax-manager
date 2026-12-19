@@ -35,6 +35,18 @@ oaax-manager fetch toolchain intel -o ./toolchains          # saves a .tar: then
 | `fetch runtime <vendor> --variant auto` | fetches the build `scan` recommends for this machine |
 | `fetch wheel <vendor>` | downloads the Python conversion wheel (e.g. `nvidia-trt`, for machines without Docker GPU access); then `uv tool install <file>` |
 
+## Use it from Python
+
+```python
+from oaax_manager import find, fetch, runtime_library, scan_machine
+
+artifact = find("runtime", "intel")     # raises ResolveError if the choice is ambiguous
+path = fetch(artifact, "downloads")     # verified, silent unless you pass log=print
+library = runtime_library(path)
+```
+
+`scan_machine()` returns the same report as `oaax-manager scan`. Public names: `oaax_manager.__all__` (semantic versioning).
+
 ## Why you can trust a fetch
 
 - **Verified:** every download is checked against a sha256 pinned in the package. A mismatch is an error and nothing is extracted. The same version always fetches the same bytes.

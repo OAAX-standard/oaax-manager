@@ -19,7 +19,10 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextvars import ContextVar
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from .errors import OaaxError
 
 CHUNK = 1 << 20
 # Slow-loris guard: `timeout=60` only limits silence, a server sending one byte a minute never trips it.
@@ -27,7 +30,7 @@ SLOW_WINDOW = 60  # seconds; in every window at least MIN_RATE bytes/s must arri
 MIN_RATE = 10_000
 
 
-class FetchError(Exception):
+class FetchError(OaaxError):
     """A user-facing failure (network, checksum, unsafe archive)."""
 
 
@@ -58,9 +61,14 @@ def _size(n: int) -> str:
     return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{n / 1e3:.1f} KB"
 
 
+show_progress: ContextVar[bool] = ContextVar("oaax_show_progress", default=True)  # api.fetch() sets it False unless the caller asked for output
+
+
 def _progress(done: int, total: int) -> None:
     """Live percentage on a terminal; one line per 10 % when output is piped or logged."""
     global _last_decile
+    if not show_progress.get():
+        return
     percent = 100 * done // max(total, 1)
     if sys.stderr.isatty():
         print(f"\r  {_size(done)} / {_size(total)} ({percent}%)", end="", file=sys.stderr)
@@ -259,7 +267,7 @@ def _transfer(url: str, part: Path, have: int, size: int) -> None:
             raise ServerError(f"cannot write {part}: {exc.strerror}") from exc
         raise FetchError(f"download failed for {url}: {exc} (run the same command again to resume)") from exc
     finally:
-        if sys.stderr.isatty():
+        if sys.stderr.isatty() and show_progress.get():
             print(file=sys.stderr)
     if have != size:
         raise FetchError(f"incomplete download of {url}: got {have} of {size} bytes (run the same command again to resume)")
