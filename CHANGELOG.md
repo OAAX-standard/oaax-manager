@@ -2,19 +2,16 @@
 
 All notable changes to oaax-manager. Versions follow [semver](https://semver.org/); the artifact index (`index.json`) is part of each release.
 
-## [0.3.0] - 2026-12-19
-
-- Index: Intel 2.0.3 (runtime for Ubuntu and Windows, toolchain) and DEEPX 2.1.1 (DX-RT v3.5.0 runtimes for Ubuntu 20.04/22.04/24.04 on x86_64 and aarch64, Windows x86_64, and the toolchain). The index has 55 artifacts (46 runtimes, 8 toolchains, 1 wheel); the 2.0.0 entries are unchanged. Superseded Intel 2.0.1 and 2.0.2 and DEEPX 2.1.0 are not indexed.
-- `fetch runtime intel` and `fetch toolchain intel` now give 2.0.3 by default (newest version); pass `--artifact-version 2.0.0` for the old one.
-- DEEPX: the variant names the DX-RT version (`ubuntu22.04-dxrt3.3.2` is 2.0.0, `ubuntu22.04-dxrt3.5.0` is 2.1.1), so `--variant auto` still picks the build that matches the DX-RT installed on the machine. The DEEPX Windows runtime (`dxrt3.5.0`) is not detected by `scan`; use `--variant dxrt3.5.0`.
-
-## [0.2.0] - 2026-10-30
+## [0.2.0] - unreleased
 
 - `oaax-manager scan [--vendor V] [--json]`: which accelerators this machine has (CPU, Intel, NVIDIA incl. Jetson and DGX Spark, Hailo, DeepX; Linux and Windows) and whether an OAAX runtime can use them: driver, OS, glibc, libraries and versions are checked against the requirements of the OAAX docs, the first fix is named, and the `fetch` command is printed. Read-only: no root, nothing installed or loaded, tools run from an empty temporary directory.
 - `fetch runtime <vendor> --variant auto` fetches the build `scan` recommends (default behaviour is unchanged: `fetch` still never guesses between variants).
 - `fetch wheel <vendor>` and `list --kind wheel`: the Python conversion wheel of the NVIDIA TensorRT toolchain (`nvidia-trt`) is indexed and downloaded with a pinned sha256, under its published name (pip and uv refuse a renamed wheel), then `uv tool install <file>`. The index has 44 artifacts (+1 wheel); the other 43 are identical. Needs this version: an older oaax-manager rejects an index with a `wheel` entry.
 - `list` footer: `*` is said to mean "fits this OS and CPU", with the hint to choose with `--variant` when several are marked, instead of "runtime for this machine" (several CUDA, HailoRT or Ubuntu builds are starred together).
 - README: no release version in the status line or the install examples (`<version>` placeholders); a test keeps it that way.
+- Index: Intel 2.0.3 (runtime for Ubuntu and Windows, toolchain) and DEEPX 2.1.1 (DX-RT v3.5.0 runtimes for Ubuntu 20.04/22.04/24.04 on x86_64 and aarch64, Windows x86_64, and the toolchain). The index has 55 artifacts (46 runtimes, 8 toolchains, 1 wheel); the 2.0.0 entries are unchanged. Superseded Intel 2.0.1 and 2.0.2 and DEEPX 2.1.0 are not indexed.
+- `fetch runtime intel` and `fetch toolchain intel` now give 2.0.3 by default (newest version); pass `--artifact-version 2.0.0` for the old one.
+- DEEPX: the variant names the DX-RT version (`ubuntu22.04-dxrt3.3.2` is 2.0.0, `ubuntu22.04-dxrt3.5.0` is 2.1.1), so `--variant auto` still picks the build that matches the DX-RT installed on the machine. The DEEPX Windows runtime (`dxrt3.5.0`) is not detected by `scan`; use `--variant dxrt3.5.0`.
 
 ## [0.1.2] - 2026-10-30
 
