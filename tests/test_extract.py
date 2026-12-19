@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from conftest import make_tar
-from oaax_manager.download import FetchError, safe_extract
+from oaax_manager._download import FetchError, safe_extract
 
 
 def test_normal_archive(tmp_path):

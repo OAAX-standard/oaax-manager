@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import api, cli, scan as scanmod
+from oaax_manager import api, cli, _scan as scanmod
 from oaax_manager.index import load_index
 from oaax_manager.system import NOT_FOUND, TIMED_OUT, PciDevice, System
 
@@ -345,16 +345,16 @@ def test_a_crashing_probe_fails_one_chip_not_the_scan(monkeypatch):
 
 
 def test_macos_is_refused_with_a_reason():
-    with pytest.raises(scanmod.ScanError, match="Linux and Windows"):
-        scanmod.scan(Fake(os="macos"), INDEX)
+    r = scanmod.scan(Fake(os="macos"), INDEX)  # never raises: the library returns a report that says why
+    assert not r.supported and "Linux and Windows" in r.reason and r.chips == []
 
 
 def test_json_says_readiness_explicitly():  # A9
     data = json.loads(json.dumps(scanmod.to_dict(nv(libs=()))))
     runtimes = {r["vendor"]: r for c in data["chips"] for r in c["runtimes"]}
-    assert runtimes["cpu"]["ready"] is True and runtimes["cpu"]["usable"] == [""] and runtimes["cpu"]["recommended"] == ""
+    assert runtimes["cpu"]["ready"] is True and runtimes["cpu"]["usable"] == [None] and runtimes["cpu"]["recommended"] is None
     assert runtimes["nvidia-ort"]["ready"] is False and runtimes["nvidia-ort"]["recommended"] is None
-    assert "None" not in runtimes["cpu"]["rejected"]
+    assert data["schema"] == 1 and runtimes["cpu"]["rejected"] == []
 
 
 def test_text_hides_rejected_builds_when_something_is_usable():  # A13
@@ -416,10 +416,10 @@ def machine(monkeypatch):
 
 def test_scan_vendor_exit_code_is_for_scripts(machine, capsys):
     machine(pci=A4000, cmds=gpu(), libs=BASE_LIBS + CUDA13)
-    assert run("--vendor", "nvidia-ort") == 0 and "fetch runtime nvidia-ort --variant cuda13" in capsys.readouterr().out
+    assert run("nvidia-ort") == 0 and "fetch runtime nvidia-ort --variant cuda13" in capsys.readouterr().out
     machine()
-    assert run("--vendor", "nvidia-ort") == 1 and run("--vendor", "cpu") == 0
-    assert run("--vendor", "nope") == 1 and "Available:" in capsys.readouterr().err
+    assert run("nvidia-ort") == 1 and run("cpu") == 0
+    assert run("nope") == 2 and "Available:" in capsys.readouterr().err
 
 
 def test_scan_json_is_the_only_thing_on_stdout(machine, capsys):
@@ -430,7 +430,7 @@ def test_scan_json_is_the_only_thing_on_stdout(machine, capsys):
 
 def test_scan_on_macos_is_a_clean_error(monkeypatch, capsys):
     monkeypatch.setattr(api, "System", lambda: Fake(os="macos"))
-    assert run() == 1 and "cannot scan macos" in capsys.readouterr().err
+    assert run() == 2 and "cannot scan macos" in capsys.readouterr().err
 
 
 def fetch(index_path, *argv):
@@ -454,7 +454,7 @@ def test_variant_auto_fetches_the_build_scan_recommends(server, make_index, monk
 
 def test_variant_auto_refuses_with_the_reason_and_a_way_out(machine, capsys):
     machine(pci=A4000, cmds={SMI: (NOT_FOUND, "")})
-    assert cli.main(["fetch", "runtime", "nvidia-ort", "--variant", "auto", "-o", "."]) == 1
+    assert cli.main(["fetch", "runtime", "nvidia-ort", "--variant", "auto", "-o", "."]) == 3
     err = capsys.readouterr().err
     assert "cannot be used on this machine" in err and "not installed" in err and "choose --variant yourself" in err
 
@@ -462,11 +462,11 @@ def test_variant_auto_refuses_with_the_reason_and_a_way_out(machine, capsys):
 @pytest.mark.parametrize("extra", [["--os", "linux"], ["--arch", "x86_64"]])
 def test_variant_auto_is_for_this_machine_only(machine, capsys, extra):
     machine()
-    assert cli.main(["fetch", "runtime", "cpu", "--variant", "auto", *extra]) == 1
+    assert cli.main(["fetch", "runtime", "cpu", "--variant", "auto", *extra]) == 3
     assert "this machine" in capsys.readouterr().err
 
 
 def test_variant_auto_for_toolchains_is_refused(machine, capsys):
     machine()
-    assert cli.main(["fetch", "toolchain", "cpu", "--variant", "auto"]) == 1
+    assert cli.main(["fetch", "toolchain", "cpu", "--variant", "auto"]) == 3
     assert "only applies to runtimes" in capsys.readouterr().err

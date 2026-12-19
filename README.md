@@ -23,11 +23,11 @@ Needs [uv](https://docs.astral.sh/uv/) (it also provides Python 3.9+ if you have
 
 | Command | What it does |
 | ------- | ------------ |
-| `oaax-manager list [--kind K] [--vendor V]` | everything available; `*` marks runtimes that fit this OS/CPU (several variants may match: choose with `--variant`) |
-| `oaax-manager scan [--vendor V] [--json]` | which accelerators this machine has and whether a runtime can use them: [details below](#scan-this-machine) |
+| `oaax-manager list [--kind K] [--vendor V] [--json]` | everything available; `*` marks runtimes that fit this OS/CPU (several variants may match: choose with `--variant`) |
+| `oaax-manager scan [VENDOR] [--json]` | which accelerators this machine has and whether a runtime can use them: [details below](#scan-this-machine) |
 | `oaax-manager fetch runtime <vendor>` | picks this machine's OS/arch, extracts to `./runtime-<vendor>-<version>-<os>-<arch>[-<variant>]/` (the hidden `.oaax-manager.json` inside records what was extracted) |
 | `oaax-manager fetch toolchain <vendor>` | saves `<name>-<version>.tar`; then `docker load -i <file>` |
-| `oaax-manager fetch wheel <vendor>` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`); then `uv tool install <file>` |
+| `oaax-manager fetch toolchain <vendor> --format wheel` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`; `--format` is needed only when a vendor has both); then `uv tool install <file>` |
 
 ```bash
 oaax-manager list --kind toolchain --vendor intel
@@ -35,7 +35,7 @@ oaax-manager fetch runtime nvidia-ort --variant cuda12      # several builds exi
 oaax-manager fetch runtime cpu --os linux --arch aarch64 -o ./runtimes
 oaax-manager fetch runtime cpu --artifact-version 2.0.0     # default: the newest version available for your platform
 oaax-manager fetch toolchain intel -o ./toolchains
-oaax-manager fetch wheel nvidia-trt -o ./wheels             # Docker-free TensorRT conversion
+oaax-manager fetch toolchain nvidia-trt --format wheel -o ./wheels   # Docker-free TensorRT conversion
 ```
 
 An existing runtime directory is never overwritten: delete it to fetch again.
@@ -55,7 +55,7 @@ NVIDIA  NOT USABLE  NVIDIA GPU (PCI 10de:24b0)
 ```
 
 - **`--variant auto`**: `oaax-manager fetch runtime nvidia-ort --variant auto` fetches the build the scan recommends and says which. Without it, `fetch` never guesses between variants. `auto` refuses, with the reason, when the runtime cannot be used here, and cannot be combined with `--os`/`--arch`.
-- **Scripts**: `scan --json`; `scan --vendor V` exits 1 when `V` cannot be used here.
+- **Scripts**: `scan --json`; `scan V` exits 1 when `V` cannot be used here.
 - **Read-only**: it reads `/sys`, `/proc`, `/etc/os-release`, `ldconfig -p`, and runs `nvidia-smi`, `hailortcli`, `dxrt-cli` and `modinfo` with a timeout, from an empty temporary directory. It needs no root, installs nothing and never loads a vendor library.
 - **Rules** are the "Requirements" of each chip's page on [docs.oaax.org](https://docs.oaax.org). It tests what the docs list; a library installed where the loader does not look (`LD_LIBRARY_PATH` counts, other paths do not) shows as missing: choose `--variant` yourself then.
 - **Not covered**: chips without an OAAX 2.0 runtime in the index (SiMa, MediaTek, ...), macOS, and a real model run (use [`oaax-conformance`](https://pypi.org/project/oaax-conformance/)).
@@ -65,19 +65,50 @@ NVIDIA  NOT USABLE  NVIDIA GPU (PCI 10de:24b0)
 Everything the command line does is available as a library (the CLI is built on it). The functions return values and print nothing:
 
 ```python
-from oaax_manager import find, fetch, runtime_library, scan_machine
+import oaax_manager as oaax
 
-report = scan_machine()                         # which accelerators are here; report.to_dict() is the `scan --json` output
-artifact = find("runtime", "intel")             # one index entry; ResolveError says what to specify if it is ambiguous
-path = fetch(artifact, "downloads")             # verified download, runtimes extracted; returns the path
-library = runtime_library(path)                 # libRuntimeLibrary.so / RuntimeLibrary.dll
+report = oaax.scan()                                  # which accelerators are here; report.to_dict() is the `scan --json` document
+got = oaax.fetch("runtime", "intel", "downloads")     # verified download; a runtime is extracted
+got.runtime_library                                   # .../libRuntimeLibrary.so  (RuntimeLibrary.dll on Windows)
+artifact = oaax.resolve("toolchain", "intel", format="docker-tar")   # a dry run: which entry would be fetched
+oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 ```
 
-- `find(kind, vendor, version=, variant=, os=, arch=)` takes the same choices as `fetch` on the command line, including `variant="auto"`; `artifacts(kind=, vendor=)` lists the index.
-- `fetch(artifact, output, force=, log=)` is silent unless you pass `log` (for example `log=print`, which also shows the progress bar).
-- Errors derive from `OaaxError` (`ResolveError`, `FetchError`).
-- To test against another store, `load_index("index.json", base_url="http://127.0.0.1:8000")` and pass `index=` to `find`; a local directory can be served with `python -m http.server`.
-- The names in `oaax_manager.__all__` are the public API and follow semantic versioning.
+| Function | Same as | Returns |
+| -------- | ------- | ------- |
+| `list_artifacts(kind=, vendor=)` | `list` | `list[Artifact]` |
+| `resolve(kind, vendor, version=, variant=, os=, arch=, format=)` | the choices of `fetch`, without downloading | one `Artifact`, or `ResolveError` (with `.candidates`) |
+| `download(artifact, output)` | the download half of `fetch`; any entry of `list_artifacts()` works | `Fetched` |
+| `fetch(kind, vendor, output, ...)` | `fetch` (`resolve` + `download`) | `Fetched`: `.artifact`, `.path`, `.runtime_library` |
+| `scan()` | `scan` | `Report` (never raises: `report.supported` is False on an OS it cannot scan) |
+| `load_index(source=None, base_url=)` | `--index`, `--base-url` | `Index` (a list of `Artifact`); pass it, or a file path, as `index=` |
+
+- **Same words as the command line**: `kind` and `vendor` come first, every other option is keyword-only and spelled like its flag (`--artifact-version` is `version=`; `"2"` means the newest 2.x). `variant="auto"` takes the build `scan()` recommends.
+- **Enums or strings**: `Kind`, `Format`, `OS` and `Arch` (`Kind.RUNTIME == "runtime"`) are accepted everywhere a string is. Values this version does not know stay plain strings, so a newer index never breaks it.
+- **Silent**: progress goes to the `progress(done, bytes)` callback and to `logging.getLogger("oaax_manager")` (INFO); importing the library changes nothing in your process. `output` is required: a toolchain is gigabytes.
+- **Errors** derive from `OaaxError`: `ResolveError`, `FetchError`, `IndexLoadError`.
+- **Another store**: `load_index("index.json", base_url="http://127.0.0.1:8000")` (https, or http on localhost; `python -m http.server` serves a directory).
+
+## Stability (0.x)
+
+- **Public**: the names in `oaax_manager.__all__`, the documented commands, flags and [exit codes](#exit-codes), the `--json` documents (each has `"schema"`), and the `index.json` format (has `"schema"`).
+- **Within a 0.N series** nothing public is renamed or removed and no default changes. A breaking change comes only in a new 0.N, is listed in the CHANGELOG, and the old spelling keeps working with a warning for one 0.N.
+- **These are additions, not breaks**: new versions, vendors, kinds, formats, OS and CPU values, variant ids, JSON keys, dataclass fields and keyword arguments. So ignore keys and values you do not know, never parse a variant id (copy it from `list`, or use `auto`), and never construct or unpack `Artifact`, `Fetched` or `Report`.
+- **Not covered**: the human-readable output, error texts, the folder layout inside `-o` (use the paths you are given), and which version "newest" means: **pin `--artifact-version` in automation**. The minimum Python version may rise in a 0.N release.
+
+## Exit codes
+
+| Code | Meaning |
+| ---- | ------- |
+| 0 | done |
+| 1 | `scan VENDOR`: that runtime cannot be used on this machine |
+| 2 | wrong command line or request (also unsupported OS for `scan`) |
+| 3 | no artifact matches, or several do (the error says what to add) |
+| 4 | download, verification or disk problem |
+| 5 | the index cannot be read, or needs a newer oaax-manager |
+| 130 | interrupted |
+
+`list`, `scan` and `fetch` take `--json`: one object with `"schema"` and `"tool"` keys, "no variant" is always `null`, and progress goes to stderr.
 
 ## What it guarantees
 
@@ -93,7 +124,7 @@ library = runtime_library(path)                 # libRuntimeLibrary.so / Runtime
   - links must be relative and point down, and nothing is written through an archive link;
   - names that collide on Windows/macOS (case or Unicode variants, `CON`, `aux.*`, trailing dots/spaces, `:` or `\`) are refused.
 - Exotic members (a hard link to a symbolic link) are extracted as the running Python's `tarfile` does, as a link or as a file; both are safe.
-- A future vendor archive that breaks the rules fails with a clear message instead of extracting something ambiguous. If a legitimate archive needs it, relax the rule deliberately in `src/oaax_manager/download.py`.
+- A future vendor archive that breaks the rules fails with a clear message instead of extracting something ambiguous. If a legitimate archive needs it, relax the rule deliberately in `src/oaax_manager/_download.py`.
 
 **Resilient downloads**
 - Interrupted downloads resume (`*.part` file) and transient network errors are retried; run the same command again if it still fails.

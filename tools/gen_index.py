@@ -59,11 +59,11 @@ def classify(key: str, size: int) -> dict | None:
     if m := TOOLCHAIN_KEY.match(key):
         vendor = VENDOR_ALIASES.get(m["name"], m["name"])
         return dict(kind="toolchain", vendor=vendor, version=m["version"], os="any", arch="any", variant=None,
-                    key=key, size=size)
+                    format="docker-tar", key=key, size=size)
     if m := WHEEL_KEY.match(key):
         vendor = VENDOR_ALIASES.get(m["name"].replace("_", "-"), m["name"].replace("_", "-"))
-        return dict(kind="wheel", vendor=vendor, version=m["version"], os="any", arch="any", variant=None,
-                    key=key, size=size)
+        return dict(kind="toolchain", vendor=vendor, version=m["version"], os="any", arch="any", variant=None,
+                    format="wheel", key=key, size=size)
     return None
 
 
@@ -96,9 +96,9 @@ def catalog_from_listing(text: str) -> list[dict]:
         (items if item else skipped).append(item or key)
     for key in skipped:
         print(f"skipped (not a runtime/toolchain/wheel): {key}", file=sys.stderr)
-    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"]) for i in items]
+    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"], i.get("format")) for i in items]
     if len(ids) != len(set(ids)):
-        raise SystemExit("two bucket keys map to the same (kind, vendor, version, os, arch, variant): fix classify()")
+        raise SystemExit("two bucket keys map to the same (kind, vendor, version, os, arch, variant, format): fix classify()")
     return sorted(items, key=lambda i: i["key"])
 
 

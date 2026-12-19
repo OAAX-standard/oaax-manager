@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextvars import ContextVar
+from typing import Callable, Optional
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .errors import OaaxError
@@ -61,14 +62,13 @@ def _size(n: int) -> str:
     return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{n / 1e3:.1f} KB"
 
 
-show_progress: ContextVar[bool] = ContextVar("oaax_show_progress", default=True)  # api.fetch() sets it False unless the caller asked for output
+# The caller's progress callback `(done_bytes, total_bytes)`; None keeps downloads silent (the library default).
+progress_hook: ContextVar[Optional[Callable[[int, int], None]]] = ContextVar("oaax_progress_hook", default=None)
 
 
-def _progress(done: int, total: int) -> None:
-    """Live percentage on a terminal; one line per 10 % when output is piped or logged."""
+def terminal_progress(done: int, total: int) -> None:
+    """The CLI's progress bar: live percentage on a terminal; one line per 10 % when output is piped or logged."""
     global _last_decile
-    if not show_progress.get():
-        return
     percent = 100 * done // max(total, 1)
     if sys.stderr.isatty():
         print(f"\r  {_size(done)} / {_size(total)} ({percent}%)", end="", file=sys.stderr)
@@ -160,7 +160,12 @@ class _HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-urllib.request.install_opener(urllib.request.build_opener(_HttpsOnlyRedirects))  # this is a CLI process: every urlopen below uses it
+# A private opener, never install_opener(): that would change redirect handling for every urlopen of a program importing this library.
+_OPENER = urllib.request.build_opener(_HttpsOnlyRedirects)
+
+
+def _urlopen(request, timeout):
+    return _OPENER.open(request, timeout=timeout)
 
 
 def _more_data(response) -> bool:
@@ -215,9 +220,10 @@ def _transfer(url: str, part: Path, have: int, size: int) -> None:
     """Append to `part` until it holds exactly `size` bytes; never write more than the index promises."""
     global _last_decile
     _last_decile = -1
+    hook = progress_hook.get()
     request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with _urlopen(request, timeout=60) as response:
             if have and not _resumes_at(response, have):  # Range ignored or answered for another offset: start over
                 response.close()
                 return _transfer(url, part, 0, size)
@@ -234,7 +240,8 @@ def _transfer(url: str, part: Path, have: int, size: int) -> None:
                     out.write(chunk)
                     have += len(chunk)
                     window_bytes += len(chunk)
-                    _progress(have, size)
+                    if hook:
+                        hook(have, size)
                     now = time.monotonic()
                     if now - window_start >= SLOW_WINDOW:
                         if window_bytes < MIN_RATE * (now - window_start):
@@ -267,7 +274,7 @@ def _transfer(url: str, part: Path, have: int, size: int) -> None:
             raise ServerError(f"cannot write {part}: {exc.strerror}") from exc
         raise FetchError(f"download failed for {url}: {exc} (run the same command again to resume)") from exc
     finally:
-        if sys.stderr.isatty() and show_progress.get():
+        if hook is terminal_progress and sys.stderr.isatty():
             print(file=sys.stderr)
     if have != size:
         raise FetchError(f"incomplete download of {url}: got {have} of {size} bytes (run the same command again to resume)")

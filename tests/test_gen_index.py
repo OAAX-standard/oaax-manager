@@ -25,12 +25,12 @@ def find(catalog, **fields):
 
 def test_every_archive_and_the_conversion_wheel_are_classified(catalog, capsys):
     assert len(catalog) == 44
-    assert [i["kind"] for i in catalog].count("wheel") == 1
+    assert [i.get("format") for i in catalog].count("wheel") == 1
     assert capsys.readouterr().err == ""
 
 
 def test_the_wheel_pairs_with_its_toolchain(catalog):
-    wheel = find(catalog, kind="wheel")
+    wheel = find(catalog, kind="toolchain", format="wheel")
     assert (wheel["vendor"], wheel["version"], wheel["os"], wheel["arch"]) == ("nvidia-trt", "2.0.0", "any", "any")
     assert wheel["key"].endswith("/oaax_nvidia_tensorrt_conversion-2.0.0-py3-none-any.whl")
 
@@ -41,7 +41,7 @@ def test_a_wheel_whose_version_differs_from_its_folder_is_skipped():
 
 
 def test_identities_are_unique(catalog):
-    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"]) for i in catalog]
+    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"], i.get("format")) for i in catalog]
     assert len(ids) == len(set(ids))
 
 
@@ -61,8 +61,8 @@ def test_runtime_variants(catalog, fields, variant):
 
 
 def test_nvidia_toolchains_pair_with_their_runtimes(catalog):
-    assert find(catalog, kind="toolchain", vendor="nvidia-ort")["key"].endswith("oaax-nvidia-onnxruntime-toolchain.tar")
-    assert find(catalog, kind="toolchain", vendor="nvidia-trt")["key"].endswith("oaax-nvidia-tensorrt-toolchain.tar")
+    assert find(catalog, kind="toolchain", format="docker-tar", vendor="nvidia-ort")["key"].endswith("oaax-nvidia-onnxruntime-toolchain.tar")
+    assert find(catalog, kind="toolchain", format="docker-tar", vendor="nvidia-trt")["key"].endswith("oaax-nvidia-tensorrt-toolchain.tar")
 
 
 def test_sizes_come_from_the_listing(catalog):

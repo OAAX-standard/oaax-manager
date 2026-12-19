@@ -4,14 +4,16 @@ All notable changes to oaax-manager. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
-- Python API: `find`, `fetch`, `artifacts`, `scan_machine`, `runtime_library`, `load_index(path, base_url=)`, and the error classes `OaaxError`, `ResolveError` and `FetchError`. Functions return values and print nothing (`fetch(..., log=print)` shows progress). The CLI now calls the same functions; its behaviour and output are unchanged. The public names are `oaax_manager.__all__` and follow semantic versioning.
-- Internal: `OaaxError` is the base of every error the package raises on purpose; `Report.to_dict()`.
+- **Python library** (`import oaax_manager`): `list_artifacts`, `resolve`, `download`, `fetch`, `scan`, `load_index`, the `Kind`, `Format`, `OS` and `Arch` enums (accepted wherever a string is), and the errors `OaaxError`, `ResolveError`, `FetchError`, `IndexLoadError`. Same words as the command line; functions return values and print nothing (`progress=` callback and the `oaax_manager` logger); importing it changes nothing in the host process. The CLI is a thin layer over it.
+- **Open index**: kinds, OS, architectures and formats come from `index.json`, not from the code, and an index with values this version does not know is still read (those entries stay plain strings). A newer index format asks for an upgrade. Toolchains carry a `format` (`docker-tar` | `wheel`), selected with `--format`, instead of the kind `wheel`.
+- **CLI**: `--json` on `list`, `scan` and `fetch` (objects with `schema` and `tool`); `--base-url`; `scan VENDOR` takes the vendor positionally; `--artifact-version 2` picks the newest 2.x; no flag abbreviations; documented exit codes (3 no match, 4 download, 5 index).
+- README: library section, stability policy and exit codes.
 
 ## [0.2.0] - 2026-10-30
 
-- `oaax-manager scan [--vendor V] [--json]`: which accelerators this machine has (CPU, Intel, NVIDIA incl. Jetson and DGX Spark, Hailo, DeepX; Linux and Windows) and whether an OAAX runtime can use them: driver, OS, glibc, libraries and versions are checked against the requirements of the OAAX docs, the first fix is named, and the `fetch` command is printed. Read-only: no root, nothing installed or loaded, tools run from an empty temporary directory.
+- `oaax-manager scan [VENDOR] [--json]`: which accelerators this machine has (CPU, Intel, NVIDIA incl. Jetson and DGX Spark, Hailo, DeepX; Linux and Windows) and whether an OAAX runtime can use them: driver, OS, glibc, libraries and versions are checked against the requirements of the OAAX docs, the first fix is named, and the `fetch` command is printed. Read-only: no root, nothing installed or loaded, tools run from an empty temporary directory.
 - `fetch runtime <vendor> --variant auto` fetches the build `scan` recommends (default behaviour is unchanged: `fetch` still never guesses between variants).
-- `fetch wheel <vendor>` and `list --kind wheel`: the Python conversion wheel of the NVIDIA TensorRT toolchain (`nvidia-trt`) is indexed and downloaded with a pinned sha256, under its published name (pip and uv refuse a renamed wheel), then `uv tool install <file>`. The index has 44 artifacts (+1 wheel); the other 43 are identical. Needs this version: an older oaax-manager rejects an index with a `wheel` entry.
+- `fetch toolchain <vendor> --format wheel`: the Python conversion wheel of the NVIDIA TensorRT toolchain (`nvidia-trt`) is indexed and downloaded with a pinned sha256, under its published name (pip and uv refuse a renamed wheel), then `uv tool install <file>`. The index has 44 artifacts (+1 wheel); the other 43 are identical.
 - `list` footer: `*` is said to mean "fits this OS and CPU", with the hint to choose with `--variant` when several are marked, instead of "runtime for this machine" (several CUDA, HailoRT or Ubuntu builds are starred together).
 - README: no release version in the status line or the install examples (`<version>` placeholders); a test keeps it that way.
 
