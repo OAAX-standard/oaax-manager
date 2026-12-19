@@ -42,17 +42,6 @@ def emit(document: dict) -> None:
     print(json.dumps({"schema": 1, "tool": __version__, **document}, indent=2))
 
 
-def only_here(rows: list[Artifact], index: list[Artifact]) -> list[Artifact]:
-    """What can be used on this machine: runtimes of this OS and CPU, minus the builds `scan` finds unusable for the chip it
-    knows; toolchains run anywhere."""
-    host_os, host_arch = host_platform()
-    report = scan(index=index)
-    usable = {r.vendor: set(r.usable) for r in report.runtimes if r.ready}
-    checked = set(report.checked)  # a vendor the scan can check, and found nothing usable for, is not "here"
-    return [a for a in rows if a.kind != Kind.RUNTIME or (
-        a.matches_host(host_os, host_arch) and (a.vendor not in checked or a.variant in usable.get(a.vendor, set())))]
-
-
 def summary(rows: list[Artifact]) -> list[tuple]:
     """One row per vendor: what it is, and the single version of each kind this release holds."""
     out = []
@@ -67,8 +56,6 @@ def summary(rows: list[Artifact]) -> list[tuple]:
 def cmd_list(args: argparse.Namespace, index: list[Artifact]) -> int:
     host_os, host_arch = host_platform()
     rows = list_artifacts(kind=args.kind, vendor=args.vendor, index=index)
-    if args.here:
-        rows = only_here(rows, index)
     if args.summary:
         if args.json:
             emit({"vendors": [dict(zip(("vendor", "description", "runtime", "toolchain", "platforms"), r)) for r in summary(rows)]})
@@ -117,7 +104,7 @@ def cmd_scan(args: argparse.Namespace, index: list[Artifact]) -> int:
 
 def next_steps(report, index: list[Artifact], only: str | None = None) -> str:
     """What to run after a scan, for runtimes (shown with each chip above) and for converting models."""
-    ready = [r for r in report.recommended if only in (None, r.vendor)]
+    ready = [r for r in report.usable_runtimes if only in (None, r.vendor)]
     if not ready:
         return ""
     lines = ["", "To convert a model for these (the runtime above runs it):"]
@@ -136,11 +123,11 @@ def detect_vendor(kind: str, index: list[Artifact]) -> tuple[str, str | None]:
     report = scan(index=index)
     if not report.supported:
         raise UserError(f"name a vendor: {report.reason}")
-    found = [r for r in report.recommended if r.vendor != "cpu"]
+    found = [r for r in report.usable_runtimes if r.vendor != "cpu"]
     if len(found) > 1:
         options = "\n".join(f"  oaax-manager fetch {kind} {r.vendor}" + (f" --variant {r.recommended}" if r.recommended and kind == Kind.RUNTIME else "") for r in found)
         raise UserError(f"several accelerators are usable here; choose one:\n{options}")
-    pick = (found or report.recommended or [None])[0]
+    pick = (found or report.usable_runtimes or [None])[0]
     if pick is None:
         raise UserError("no runtime is usable on this machine (see `oaax-manager scan` for what to fix); name a vendor to fetch anyway")
     return pick.vendor, pick.recommended if kind == Kind.RUNTIME else None
@@ -179,17 +166,6 @@ NEXT = ("Next: `oaax-manager scan` shows what fits this machine, `oaax-manager l
         "`oaax-manager fetch --help` the options.")
 
 
-def cmd_start(args: argparse.Namespace, index: list[Artifact]) -> int:
-    """`oaax-manager` alone: what this machine can use, then the commands."""
-    report = scan(index=index)
-    print(render(report) if report.supported else report.reason)
-    print(next_steps(report, index))
-    print("\nCommands:\n  oaax-manager scan                what fits this machine\n  oaax-manager list --summary      every vendor in this release"
-          "\n  oaax-manager fetch runtime       download the runtime for this machine\n  oaax-manager fetch toolchain     download the model converter"
-          "\n  oaax-manager --help              all options")
-    return 0
-
-
 def vendors_in_release() -> str:
     try:
         return ", ".join(sorted({a.vendor for a in load_index()}))
@@ -202,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--index", default=argparse.SUPPRESS, help="use this index.json instead of the packaged one (tests, private builds)")
     common.add_argument("--base-url", default=argparse.SUPPRESS, help="download from this store instead (a mirror, or `python -m http.server`): https, or http on localhost")
     parser = Parser(prog="oaax-manager", parents=[common], description="List and fetch OAAX runtimes, toolchains and conversion wheels.",
-                    epilog="exit codes: 0 done, 1 `scan VENDOR`: not usable here, 2 wrong command line, 3 no (or several) matching artifact, "
+                    epilog="start with `oaax-manager scan`: it says what fits this machine and which commands to run\n\nexit codes: 0 done, 1 `scan VENDOR`: not usable here, 2 wrong command line, 3 no (or several) matching artifact, "
                            "4 download failed, 5 index unreadable, 130 interrupted\n\nvendors in this release: " + vendors_in_release() + "\n`oaax-manager scan` shows which of them fit this machine.")
     parser.add_argument("--version", action="version", version=f"oaax-manager {__version__}")
     sub = parser.add_subparsers(dest="command", parser_class=Parser)  # no command: the guided start
@@ -212,7 +188,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--kind", help="runtime | toolchain")
     p_list.add_argument("--vendor")
     p_list.add_argument("--summary", action="store_true", help="one row per vendor: what it is for, which versions, which platforms")
-    p_list.add_argument("--here", action="store_true", help="only what can be used on this machine (OS, CPU, and the builds `scan` finds usable)")
     p_list.add_argument("--json", action="store_true", help="machine-readable output")
     p_list.set_defaults(func=cmd_list)
 
@@ -224,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch = add("fetch", help="download and verify one artifact")
     p_fetch.add_argument("kind", help="runtime | toolchain (see `oaax-manager list`)")
     p_fetch.add_argument("vendor", nargs="?", help="see `oaax-manager list --summary`; left out: the accelerator found on this machine, else the CPU")
-    p_fetch.add_argument("--artifact-version", dest="version", help="default: the newest version available for your platform; `2` means the newest 2.x")
+    p_fetch.add_argument("--artifact-version", dest="version", help="default: the newest version available for your platform (a release holds one version of each build, so this is rarely needed)")
     p_fetch.add_argument("--variant", help="needed when several builds exist (e.g. cuda12); `auto` takes the one `scan` recommends for this machine")
     p_fetch.add_argument("--format", help="needed when a toolchain comes in several formats (docker-tar | wheel)")
     p_fetch.add_argument("--os", help="runtimes only; default: this machine")
@@ -241,8 +216,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: oaax-manager needs Python 3.9 or newer (this is {sys.version.split()[0]})", file=sys.stderr)
         return 1
     args = build_parser().parse_args(argv)
-    if args.command is None:
-        args.func = cmd_start
+    if args.command is None:  # nothing to do: say what to do
+        build_parser().print_help()
+        return 0
     sys.stdout.reconfigure(line_buffering=True)  # piped (`| tee log`), stdout is block-buffered and printed after the progress lines of stderr
     handler = logging.StreamHandler(sys.stderr if getattr(args, "json", False) else sys.stdout)  # the library only logs; the CLI decides where the lines go
     handler.setFormatter(logging.Formatter("%(message)s"))

@@ -91,18 +91,16 @@ def test_resolve_uses_the_given_platform(store):
         api.resolve("runtime", "cpu", os="windows", index=store)
 
 
-def test_a_version_prefix_picks_the_newest_inside_it(server, make_index):
+def test_a_version_is_exact_and_the_default_is_the_newest(server, make_index):
     root, _ = server
-    for v in ("2.0.0", "2.1.0", "3.0.0"):
+    for v in ("2.0.0", "2.1.0"):
         (root / f"{v}.tar").write_bytes(v.encode() * 10)
-    index = load_index(make_index([entry(root, f"{v}.tar", kind="toolchain", os="any", arch="any", version=v) for v in ("2.0.0", "2.1.0", "3.0.0")]))
+    index = load_index(make_index([entry(root, f"{v}.tar", kind="toolchain", os="any", arch="any", version=v) for v in ("2.0.0", "2.1.0")]))
     pick = lambda v=None: api.resolve("toolchain", "cpu", version=v, index=index).version  # noqa: E731
-    assert (pick(), pick("2"), pick("2.0"), pick("2.0.0"), pick("3")) == ("3.0.0", "2.1.0", "2.0.0", "2.0.0", "3.0.0")
-    with pytest.raises(oaax_manager.ResolveError, match="version 4"):
-        pick("4")
-    with pytest.raises(oaax_manager.ResolveError, match="version 2.1.0"):
-        pick("2.1.0.0")
-    assert pick("2.0") != "2.0.0.1"  # "2.0" is a prefix on dot boundaries only: "2.01" or "20" never match
+    assert (pick(), pick("2.0.0")) == ("2.1.0", "2.0.0")
+    for bad in ("2", "2.0", "3.0.0"):
+        with pytest.raises(oaax_manager.ResolveError, match="Versions available"):
+            pick(bad)
 
 
 def test_a_toolchain_defaults_to_the_docker_tar_and_other_formats_are_chosen(server, make_index):
@@ -327,10 +325,10 @@ def test_a_report_says_which_runtimes_to_fetch_accelerators_first(monkeypatch, s
     from test_scan import A4000, CUDA13, BASE_LIBS, gpu
 
     _machine(monkeypatch, pci=A4000, cmds=gpu(), libs=BASE_LIBS + CUDA13)
-    rec = api.scan(index=store).recommended
+    rec = api.scan(index=store).usable_runtimes
     assert [r.vendor for r in rec][-1] == "cpu" and all(r.ready for r in rec)
     _machine(monkeypatch)
-    assert [r.vendor for r in api.scan(index=store).recommended] == ["cpu"]
+    assert [r.vendor for r in api.scan(index=store).usable_runtimes] == ["cpu"]
 
 
 def test_vendor_descriptions(store):
@@ -367,37 +365,15 @@ def test_list_summary_has_one_row_per_vendor(store_path, capsys):
     assert {v["vendor"] for v in json.loads(capsys.readouterr().out)["vendors"]} == {"cpu", "nvidia"}
 
 
-def test_list_here_drops_what_cannot_run_on_this_machine(store_path, monkeypatch, capsys):
-    _machine(monkeypatch, arch="aarch64")
-    assert cli.main(["--index", str(store_path), "list", "--here"]) == 0
-    out = capsys.readouterr().out
-    assert "toolchain" in out and "runtime" not in out.split("\n\n")[0]  # the x86_64 runtimes are not for this machine
-
-
-def test_list_here_hides_the_vendors_whose_hardware_is_not_here(store_path, monkeypatch, capsys):
-    import json
-
-    data = json.loads(store_path.read_text())
-    for a in data["artifacts"]:
-        a["vendor"] = "nvidia-ort" if a["vendor"] == "nvidia" else a["vendor"]  # a vendor the scan can check
-    store_path.write_text(json.dumps(data))
-    _machine(monkeypatch)  # a plain CPU machine: no NVIDIA GPU
-    assert cli.main(["--index", str(store_path), "list", "--here", "--kind", "runtime"]) == 0
-    out = capsys.readouterr().out
-    assert "cpu" in out and "nvidia" not in out
-
-
 def test_scan_ends_with_how_to_convert_a_model(store_path, monkeypatch, capsys):
     _machine(monkeypatch)
     assert cli.main(["--index", str(store_path), "scan"]) == 0
     assert "oaax-manager fetch toolchain cpu" in capsys.readouterr().out
 
 
-def test_the_bare_command_is_a_guided_start(store_path, monkeypatch, capsys):
-    _machine(monkeypatch)
-    assert cli.main(["--index", str(store_path)]) == 0
-    out = capsys.readouterr().out
-    assert "Machine:" in out and "oaax-manager fetch runtime" in out and "list --summary" in out
+def test_the_bare_command_says_what_to_do(capsys):
+    assert cli.main([]) == 0
+    assert "start with `oaax-manager scan`" in " ".join(capsys.readouterr().out.split())
 
 
 def test_help_names_the_vendors_of_this_release(capsys):

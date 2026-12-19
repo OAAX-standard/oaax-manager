@@ -31,9 +31,7 @@ from ._scan import scan as _scan
 from ._download import (
     FetchError, check_disk_space, download as _download, fetch_lock, part_bytes, progress_hook, safe_extract, sha256_file, verify_extracted,
 )
-from .enums import (
-    AUTO, ArchLike, FormatLike, Kind, KindLike, OSLike, VariantLike, VendorLike, plain,
-)
+from .enums import Arch, Format, Kind, OS, Variant, Vendor, plain
 from .errors import OaaxError
 from .index import Artifact, Index, host_platform, load_index, version_key
 from .system import System
@@ -87,7 +85,7 @@ def _index(index: IndexLike) -> list:
     return index if isinstance(index, list) else load_index(index)
 
 
-def list_artifacts(*, kind: KindLike | None = None, vendor: VendorLike | None = None, index: IndexLike = None) -> list[Artifact]:
+def list_artifacts(*, kind: Kind | str | None = None, vendor: Vendor | str | None = None, index: IndexLike = None) -> list[Artifact]:
     """The entries of the index (the packaged one by default), optionally of one kind and vendor, in a stable order."""
     kind, vendor = plain(kind), plain(vendor)
     rows = [a for a in _index(index) if kind in (None, a.kind) and vendor in (None, a.vendor)]
@@ -100,19 +98,14 @@ def scan(*, index: IndexLike = None) -> Report:
     return _scan(System(), _index(index))
 
 
-def _version_matches(wanted: str, have: str) -> bool:
-    """"2.0.3" is exact; "2" and "2.0" match every release below them (on dot boundaries), the newest of which is then picked."""
-    return have == wanted or have.startswith(wanted + ".")
-
-
-def resolve(kind: KindLike, vendor: VendorLike, *, version: str | None = None, variant: VariantLike | None = None,
-            os: OSLike | None = None, arch: ArchLike | None = None, format: FormatLike | None = None,
+def resolve(kind: Kind | str, vendor: Vendor | str, *, version: str | None = None, variant: Variant | str | None = None,
+            os: OS | str | None = None, arch: Arch | str | None = None, format: Format | str | None = None,
             index: IndexLike = None) -> Artifact:
     """Pick exactly one artifact without downloading, or explain what to specify; never guess between variants or formats.
 
     Runtimes default to this machine's `os` and `arch`. Without `version` the newest release for the platform (and variant)
-    is chosen; `version="2"` limits that to the 2.x releases. `variant="auto"` takes the build `scan()` recommends here.
-    Automation should pin `version`: "newest" moves when the store gets a new release.
+    is chosen (a release of oaax-manager holds one version of each build, so there is rarely a choice). `variant="auto"`
+    takes the build `scan()` recommends here.
     """
     index = _index(index)
     kind, vendor, variant = plain(kind), plain(vendor), plain(variant)
@@ -144,7 +137,7 @@ def resolve(kind: KindLike, vendor: VendorLike, *, version: str | None = None, v
             )
     if version:
         versions = sorted({a.version for a in candidates}, key=version_key)
-        candidates = [a for a in candidates if _version_matches(version, a.version)]
+        candidates = [a for a in candidates if a.version == version]
         if not candidates:
             raise ResolveError(f"no {kind} {vendor} version {version}{where}. Versions available{where}: {', '.join(versions)}")
     if kind == "runtime":  # a format this version cannot extract must not hide the newest one it can
@@ -157,7 +150,7 @@ def resolve(kind: KindLike, vendor: VendorLike, *, version: str | None = None, v
         candidates = [a for a in candidates if a.format == format]
         if not candidates:
             raise ResolveError(f"no {vendor} {kind} with format {format!r}{where}. " + (f"Formats available: {', '.join(have)}." if have else "It has no formats: leave --format out."))
-    if variant == AUTO:
+    if variant == Variant.AUTO:
         variant = _auto_variant(kind, vendor, os, arch, index)
     if variant:  # before the newest-version pick: the newest version may not have the build you asked for
         wanted = [a for a in candidates if a.variant == variant]
@@ -203,8 +196,8 @@ def _auto_variant(kind: str, vendor: str, os: str | None, arch: str | None, inde
     return runtime.recommended
 
 
-def fetch(kind: KindLike, vendor: VendorLike, output: str | Path, *, version: str | None = None, variant: VariantLike | None = None,
-          os: OSLike | None = None, arch: ArchLike | None = None, format: FormatLike | None = None, force: bool = False,
+def fetch(kind: Kind | str, vendor: Vendor | str, output: str | Path, *, version: str | None = None, variant: Variant | str | None = None,
+          os: OS | str | None = None, arch: Arch | str | None = None, format: Format | str | None = None, force: bool = False,
           progress: Progress = None, index: IndexLike = None) -> Fetched:
     """`resolve(...)` then `download(...)`: the verified artifact in the `output` directory.
 

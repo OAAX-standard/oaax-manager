@@ -21,22 +21,21 @@ Needs [uv](https://docs.astral.sh/uv/) (it also provides Python 3.9+ if you have
 
 ## Use
 
-Not sure what to type? Run **`oaax-manager`** alone: it scans this machine and prints the commands for it. Then:
-`oaax-manager list --summary` (one row per vendor), `list --here` (only what fits this machine), and `fetch runtime` without a vendor (the accelerator found here, else the CPU; it asks when several are usable). Errors end with a `Next:` line.
+Not sure what to type? Start with **`oaax-manager scan`**: it checks this machine and prints the commands to run for it. `oaax-manager list --summary` shows every vendor (one row each), and `fetch runtime` without a vendor fetches for the accelerator found here (else the CPU; it asks when several are usable). Errors end with a `Next:` line.
 
 | Command | What it does |
 | ------- | ------------ |
-| `oaax-manager list [--kind K] [--vendor V] [--summary] [--here] [--json]` | everything available; `*` marks runtimes that fit this OS/CPU (several variants may match: choose with `--variant`) |
+| `oaax-manager list [--kind K] [--vendor V] [--summary] [--json]` | everything available; `*` marks runtimes that fit this OS/CPU (several variants may match: choose with `--variant`) |
 | `oaax-manager scan [VENDOR] [--json]` | which accelerators this machine has and whether a runtime can use them: [details below](#scan-this-machine) |
 | `oaax-manager fetch runtime [<vendor>]` | picks this machine's OS/arch, extracts to `./runtime-<vendor>-<version>-<os>-<arch>[-<variant>]/` (the hidden `.oaax-manager.json` inside records what was extracted) |
 | `oaax-manager fetch toolchain <vendor>` | saves `<name>-<version>.tar`; then `docker load -i <file>` |
-| `oaax-manager fetch toolchain <vendor> --format wheel` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`; `--format wheel`; the default toolchain format is the Docker tar); then `uv tool install <file>` |
+| `oaax-manager fetch toolchain <vendor> --format wheel` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`); `fetch toolchain` alone gives the Docker tar. Then `uv tool install <file>` |
 
 ```bash
 oaax-manager list --kind toolchain --vendor intel
 oaax-manager fetch runtime nvidia-ort --variant cuda12      # several builds exist: you must choose (the error lists them)
 oaax-manager fetch runtime cpu --os linux --arch aarch64 -o ./runtimes
-oaax-manager fetch runtime cpu --artifact-version 2.0.0     # default: the newest version available for your platform
+oaax-manager fetch runtime cpu --artifact-version 2.0.0     # fails if this release does not hold that version
 oaax-manager fetch toolchain intel -o ./toolchains
 oaax-manager fetch toolchain nvidia-trt --format wheel -o ./wheels   # Docker-free TensorRT conversion
 ```
@@ -85,10 +84,10 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 | `resolve(kind, vendor, version=, variant=, os=, arch=, format=)` | the choices of `fetch`, without downloading | one `Artifact`, or `ResolveError` (with `.candidates`) |
 | `download(artifact, output)` | the download half of `fetch`; any entry of `list_artifacts()` works | `Fetched` |
 | `fetch(kind, vendor, output, ...)` | `fetch` (`resolve` + `download`) | `Fetched`: `.artifact`, `.path`, `.runtime_library` |
-| `scan()` | `scan` | `Report` (never raises: `report.supported` is False on an OS it cannot scan). `report.recommended` lists the runtimes to fetch for this machine (accelerators first), each with `.vendor` and `.recommended` (its variant); `Vendor.INTEL.description` says what a vendor is for |
+| `scan()` | `scan` | `Report` (never raises: `report.supported` is False on an OS it cannot scan). `report.usable_runtimes` lists the runtimes to fetch for this machine (accelerators first), each with `.vendor` and `.recommended` (its variant); `Vendor.INTEL.description` says what a vendor is for |
 | `load_index(source=None, base_url=)` | `--index`, `--base-url` | `Index` (a list of `Artifact`); pass it, or a file path, as `index=` |
 
-- **Same words as the command line**: `kind` and `vendor` come first, every other option is keyword-only and spelled like its flag (`--artifact-version` is `version=`; `"2"` means the newest 2.x). `variant="auto"` takes the build `scan()` recommends.
+- **Same words as the command line**: `kind` and `vendor` come first, every other option is keyword-only and spelled like its flag (`--artifact-version` is `version=`). `variant="auto"` takes the build `scan()` recommends.
 - **Enums first, strings accepted**: `Kind`, `Vendor`, `Format`, `OS`, `Arch` and `Variant` (only `Variant.AUTO`: variant ids are opaque) are the way to call it, and every field of an `Artifact` that has a member is that member (`artifact.kind is Kind.RUNTIME`). Each is a `str` (`Kind.RUNTIME == "runtime"`, JSON-safe), so plain strings work too. A value this version has no member for stays a plain string, so a newer index never breaks it, and a new member is an addition.
 - **Silent**: progress goes to the `progress(done, total)` callback and to `logging.getLogger("oaax_manager")` (INFO); importing the library changes nothing in your process. `output` is required: a toolchain is gigabytes.
 - **Errors** derive from `OaaxError`: `ResolveError`, `FetchError`, `IndexLoadError`.
@@ -99,7 +98,7 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 - **Public**: the names in `oaax_manager.__all__`, the documented commands, flags and [exit codes](#exit-codes), the `--json` documents (each has `"schema"`), and the `index.json` format (has `"schema"`).
 - **Within a 0.N series** nothing public is renamed or removed and no default changes. A breaking change comes only in a new 0.N, is listed in the CHANGELOG, and the old spelling keeps working with a warning for one 0.N.
 - **These are additions, not breaks**: new versions, vendors, kinds, formats, OS and CPU values, variant ids, JSON keys, dataclass fields and keyword arguments. So ignore keys and values you do not know, never parse a variant id (copy it from `list`, or use `auto`), and never construct or unpack `Artifact`, `Fetched` or `Report`.
-- **Not covered**: the human-readable output, error texts, the folder layout inside `-o` (use the paths you are given), and which version "newest" means: **pin `--artifact-version` in automation**. The minimum Python version may rise in a 0.N release.
+- **Not covered**: the human-readable output, error texts, the folder layout inside `-o` (use the paths you are given), and the order of entries. The minimum Python version may rise in a 0.N release.
 
 ## Exit codes
 

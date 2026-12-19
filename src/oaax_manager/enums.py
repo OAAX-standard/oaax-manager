@@ -9,7 +9,6 @@ later is an addition, never a break.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Union
 
 
 class _Name(str, Enum):
@@ -72,9 +71,6 @@ class Variant(_Name):
     AUTO = "auto"  # the build `scan` recommends for this machine
 
 
-AUTO = Variant.AUTO.value
-
-
 def coerce(enum, value):
     """The enum member for a known value, else the value itself: a newer index must not break an older manager."""
     try:
@@ -86,12 +82,3 @@ def coerce(enum, value):
 def plain(value):
     """An enum member or a string, as the string the index uses; None and unknown strings pass through."""
     return value.value if isinstance(value, Enum) else value
-
-
-# What the API accepts wherever a value of that kind is expected.
-KindLike = Union[Kind, str]
-FormatLike = Union[Format, str]
-OSLike = Union[OS, str]
-ArchLike = Union[Arch, str]
-VendorLike = Union[Vendor, str]
-VariantLike = Union[Variant, str]

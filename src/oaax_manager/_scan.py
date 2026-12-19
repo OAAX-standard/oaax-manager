@@ -75,7 +75,6 @@ class Report:
     docker: bool
     chips: list
     supported: bool = True  # False: this OS cannot be scanned (chips is empty); `reason` says why
-    checked: tuple = ()  # the vendors this scan knows how to check, whether or not their hardware is here
     reason: str = ""
 
     @property
@@ -87,7 +86,7 @@ class Report:
         return to_dict(self)
 
     @property
-    def recommended(self) -> list:
+    def usable_runtimes(self) -> list:
         """The runtimes to fetch for this machine: the usable ones of the accelerators found here, the CPU runtime last.
         Each has `.vendor` and `.recommended` (its variant), exactly what `fetch` takes. Empty when nothing is usable."""
         usable = [r for c in self.chips if c.found for r in c.runtimes if r.ready]
@@ -540,7 +539,6 @@ def scan_deepx(h: Host) -> Chip:
 # ---------------------------------------------------------------- report
 
 SCANNERS: tuple = (scan_cpu, scan_intel, scan_nvidia, scan_hailo, scan_deepx)
-CHECKED_VENDORS = ("cpu", "intel", "nvidia-ort", "nvidia-trt", "hailo", "deepx")  # the runtimes the scanners above report on
 
 
 def scan(system: System, index: list) -> Report:
@@ -550,7 +548,7 @@ def scan(system: System, index: list) -> Report:
     h = Host(system, index)
     machine = f"{h.os_label} ({h.os}-{h.arch})" + (f", glibc {fmt(system.glibc())}" if system.glibc() and h.os == "linux" else "") \
         + (f", kernel {system.kernel}" if h.os == "linux" else "")
-    return Report(machine, system.which("docker") is not None, [scan_chip(h, s) for s in SCANNERS], checked=CHECKED_VENDORS)
+    return Report(machine, system.which("docker") is not None, [scan_chip(h, s) for s in SCANNERS])
 
 
 def scan_chip(h: Host, scanner: Callable) -> Chip:
