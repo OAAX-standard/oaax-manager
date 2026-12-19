@@ -286,7 +286,7 @@ def test_exit_codes_tell_the_failures_apart(store_path, tmp_path, capsys):
     assert main("fetch", "runtime", "nvidia", "-o", str(tmp_path)) == 3  # several match
     assert main("list", "--vendor", "nope") == 2  # a request that makes no sense
     with pytest.raises(SystemExit) as usage:
-        main("fetch", "runtime")
+        main("fetch")  # the kind is required
     assert usage.value.code == 2  # argparse
     assert cli.main(["--index", str(tmp_path / "missing.json"), "list"]) == 5
     capsys.readouterr()
@@ -309,3 +309,98 @@ def test_abbreviated_flags_are_refused(store_path, tmp_path, capsys):
     with pytest.raises(SystemExit):
         cli.main(["--index", str(store_path), "fetch", "runtime", "cpu", "--var", "x", "-o", str(tmp_path)])
     capsys.readouterr()
+
+
+# --- helping the user find the arguments for their own machine ---------------------------------------------
+
+def _machine(monkeypatch, **kw):
+    from test_scan import BASE_LIBS, Fake
+
+    fake = Fake(**{"libs": BASE_LIBS, **kw})
+    monkeypatch.setattr(api, "System", lambda: fake)
+    monkeypatch.setattr(api, "host_platform", lambda: (fake.os, fake.arch))
+    monkeypatch.setattr(cli, "host_platform", lambda: (fake.os, fake.arch))
+    return fake
+
+
+def test_a_report_says_which_runtimes_to_fetch_accelerators_first(monkeypatch, store):
+    from test_scan import A4000, CUDA13, BASE_LIBS, gpu
+
+    _machine(monkeypatch, pci=A4000, cmds=gpu(), libs=BASE_LIBS + CUDA13)
+    rec = api.scan(index=store).recommended
+    assert [r.vendor for r in rec][-1] == "cpu" and all(r.ready for r in rec)
+    _machine(monkeypatch)
+    assert [r.vendor for r in api.scan(index=store).recommended] == ["cpu"]
+
+
+def test_vendor_descriptions(store):
+    from oaax_manager import Vendor
+
+    assert all(v.description for v in Vendor) and Vendor.INTEL.description
+
+
+def test_fetch_without_a_vendor_uses_the_cpu_when_there_is_no_accelerator(store_path, tmp_path, monkeypatch, capsys):
+    _machine(monkeypatch)
+    assert cli.main(["--index", str(store_path), "fetch", "runtime", "-o", str(tmp_path)]) == 0
+    assert "using cpu" in capsys.readouterr().out and (tmp_path / "runtime-cpu-2.0.0-linux-x86_64").is_dir()
+
+
+def test_fetch_without_a_vendor_asks_when_it_cannot_tell(store_path, tmp_path, monkeypatch, capsys):
+    _machine(monkeypatch, os="macos")
+    assert cli.main(["--index", str(store_path), "fetch", "runtime", "-o", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "name a vendor" in err and "Next:" in err
+
+
+def test_errors_say_what_to_run_next(store_path, tmp_path, capsys):
+    assert cli.main(["--index", str(store_path), "fetch", "runtime", "nope", "-o", str(tmp_path)]) == 3
+    assert "Next: `oaax-manager scan`" in capsys.readouterr().err
+
+
+def test_list_summary_has_one_row_per_vendor(store_path, capsys):
+    import json
+
+    assert cli.main(["--index", str(store_path), "list", "--summary"]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0].split()[:2] == ["VENDOR", "FOR"] and len([l for l in out.splitlines() if l.startswith(("cpu", "nvidia"))]) == 2
+    assert cli.main(["--index", str(store_path), "list", "--summary", "--json"]) == 0
+    assert {v["vendor"] for v in json.loads(capsys.readouterr().out)["vendors"]} == {"cpu", "nvidia"}
+
+
+def test_list_here_drops_what_cannot_run_on_this_machine(store_path, monkeypatch, capsys):
+    _machine(monkeypatch, arch="aarch64")
+    assert cli.main(["--index", str(store_path), "list", "--here"]) == 0
+    out = capsys.readouterr().out
+    assert "toolchain" in out and "runtime" not in out.split("\n\n")[0]  # the x86_64 runtimes are not for this machine
+
+
+def test_list_here_hides_the_vendors_whose_hardware_is_not_here(store_path, monkeypatch, capsys):
+    import json
+
+    data = json.loads(store_path.read_text())
+    for a in data["artifacts"]:
+        a["vendor"] = "nvidia-ort" if a["vendor"] == "nvidia" else a["vendor"]  # a vendor the scan can check
+    store_path.write_text(json.dumps(data))
+    _machine(monkeypatch)  # a plain CPU machine: no NVIDIA GPU
+    assert cli.main(["--index", str(store_path), "list", "--here", "--kind", "runtime"]) == 0
+    out = capsys.readouterr().out
+    assert "cpu" in out and "nvidia" not in out
+
+
+def test_scan_ends_with_how_to_convert_a_model(store_path, monkeypatch, capsys):
+    _machine(monkeypatch)
+    assert cli.main(["--index", str(store_path), "scan"]) == 0
+    assert "oaax-manager fetch toolchain cpu" in capsys.readouterr().out
+
+
+def test_the_bare_command_is_a_guided_start(store_path, monkeypatch, capsys):
+    _machine(monkeypatch)
+    assert cli.main(["--index", str(store_path)]) == 0
+    out = capsys.readouterr().out
+    assert "Machine:" in out and "oaax-manager fetch runtime" in out and "list --summary" in out
+
+
+def test_help_names_the_vendors_of_this_release(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert "vendors in this release: cpu, deepx, hailo, intel, nvidia-ort, nvidia-trt" in " ".join(capsys.readouterr().out.split())

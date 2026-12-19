@@ -50,6 +50,21 @@ class Vendor(_Name):
     HAILO = "hailo"
     DEEPX = "deepx"
 
+    @property
+    def description(self) -> str:
+        """What it is for, in a few words: `Vendor.INTEL.description`."""
+        return VENDOR_DESCRIPTIONS[self.value]
+
+
+VENDOR_DESCRIPTIONS = {
+    "cpu": "any x86_64 or aarch64 CPU",
+    "intel": "Intel CPUs, GPUs and NPUs",
+    "nvidia-ort": "NVIDIA GPUs, through ONNX Runtime",
+    "nvidia-trt": "NVIDIA GPUs, through TensorRT",
+    "hailo": "Hailo accelerators",
+    "deepx": "DEEPX accelerators",
+}
+
 
 class Variant(_Name):
     """Variant ids are opaque (copy them from `list`); this holds only the one name that is reserved."""

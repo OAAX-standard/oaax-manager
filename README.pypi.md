@@ -18,6 +18,8 @@ No uv? Take the single-file `oaax-manager.pyz` from the [GitHub releases](https:
 
 ## Use
 
+Run `oaax-manager` alone to scan this machine and get the commands for it; `list --summary` shows every vendor.
+
 ```bash
 oaax-manager list                                           # everything available; * = built for this machine
 oaax-manager list --kind toolchain --vendor intel

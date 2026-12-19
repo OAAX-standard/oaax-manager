@@ -21,11 +21,14 @@ Needs [uv](https://docs.astral.sh/uv/) (it also provides Python 3.9+ if you have
 
 ## Use
 
+Not sure what to type? Run **`oaax-manager`** alone: it scans this machine and prints the commands for it. Then:
+`oaax-manager list --summary` (one row per vendor), `list --here` (only what fits this machine), and `fetch runtime` without a vendor (the accelerator found here, else the CPU; it asks when several are usable). Errors end with a `Next:` line.
+
 | Command | What it does |
 | ------- | ------------ |
-| `oaax-manager list [--kind K] [--vendor V] [--json]` | everything available; `*` marks runtimes that fit this OS/CPU (several variants may match: choose with `--variant`) |
+| `oaax-manager list [--kind K] [--vendor V] [--summary] [--here] [--json]` | everything available; `*` marks runtimes that fit this OS/CPU (several variants may match: choose with `--variant`) |
 | `oaax-manager scan [VENDOR] [--json]` | which accelerators this machine has and whether a runtime can use them: [details below](#scan-this-machine) |
-| `oaax-manager fetch runtime <vendor>` | picks this machine's OS/arch, extracts to `./runtime-<vendor>-<version>-<os>-<arch>[-<variant>]/` (the hidden `.oaax-manager.json` inside records what was extracted) |
+| `oaax-manager fetch runtime [<vendor>]` | picks this machine's OS/arch, extracts to `./runtime-<vendor>-<version>-<os>-<arch>[-<variant>]/` (the hidden `.oaax-manager.json` inside records what was extracted) |
 | `oaax-manager fetch toolchain <vendor>` | saves `<name>-<version>.tar`; then `docker load -i <file>` |
 | `oaax-manager fetch toolchain <vendor> --format wheel` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`; `--format wheel`; the default toolchain format is the Docker tar); then `uv tool install <file>` |
 
@@ -82,7 +85,7 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 | `resolve(kind, vendor, version=, variant=, os=, arch=, format=)` | the choices of `fetch`, without downloading | one `Artifact`, or `ResolveError` (with `.candidates`) |
 | `download(artifact, output)` | the download half of `fetch`; any entry of `list_artifacts()` works | `Fetched` |
 | `fetch(kind, vendor, output, ...)` | `fetch` (`resolve` + `download`) | `Fetched`: `.artifact`, `.path`, `.runtime_library` |
-| `scan()` | `scan` | `Report` (never raises: `report.supported` is False on an OS it cannot scan) |
+| `scan()` | `scan` | `Report` (never raises: `report.supported` is False on an OS it cannot scan). `report.recommended` lists the runtimes to fetch for this machine (accelerators first), each with `.vendor` and `.recommended` (its variant); `Vendor.INTEL.description` says what a vendor is for |
 | `load_index(source=None, base_url=)` | `--index`, `--base-url` | `Index` (a list of `Artifact`); pass it, or a file path, as `index=` |
 
 - **Same words as the command line**: `kind` and `vendor` come first, every other option is keyword-only and spelled like its flag (`--artifact-version` is `version=`; `"2"` means the newest 2.x). `variant="auto"` takes the build `scan()` recommends.
