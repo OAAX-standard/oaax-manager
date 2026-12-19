@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from .enums import OS, Arch, Format, Kind, Vendor, coerce
 from .errors import OaaxError
 
 ARCH_ALIASES = {"amd64": "x86_64", "x86_64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
@@ -114,9 +115,10 @@ def load_index(source: str | Path | None = None, *, base_url: str | None = None)
             validate_entry(a)
         index = Index(
             Artifact(
-                kind=a["kind"], vendor=a["vendor"], version=a["version"], os=a["os"], arch=a["arch"],
+                kind=coerce(Kind, a["kind"]), vendor=coerce(Vendor, a["vendor"]), version=a["version"],
+                os=coerce(OS, a["os"]), arch=coerce(Arch, a["arch"]),  # known values are enum members, others stay strings
                 variant=a.get("variant"), key=a["key"], size=a["size"], sha256=a["sha256"],
-                url=f"{base}/{a['key']}", format=a.get("format"),
+                url=f"{base}/{a['key']}", format=coerce(Format, a["format"]) if a.get("format") else None,
             )
             for a in data["artifacts"]
         )

@@ -66,11 +66,13 @@ Everything the command line does is available as a library (the CLI is built on 
 
 ```python
 import oaax_manager as oaax
+from oaax_manager import Format, Kind, Variant, Vendor
 
-report = oaax.scan()                                  # which accelerators are here; report.to_dict() is the `scan --json` document
-got = oaax.fetch("runtime", "intel", "downloads")     # verified download; a runtime is extracted
-got.runtime_library                                   # .../libRuntimeLibrary.so  (RuntimeLibrary.dll on Windows)
-artifact = oaax.resolve("toolchain", "intel", format="docker-tar")   # a dry run: which entry would be fetched
+report = oaax.scan()                                              # which accelerators are here; report.to_dict() is the `scan --json` document
+got = oaax.fetch(Kind.RUNTIME, Vendor.INTEL, "downloads")         # verified download; a runtime is extracted
+got.runtime_library                                               # .../libRuntimeLibrary.so  (RuntimeLibrary.dll on Windows)
+oaax.fetch(Kind.RUNTIME, Vendor.NVIDIA_ORT, "downloads", variant=Variant.AUTO)    # the build `scan` recommends here
+artifact = oaax.resolve(Kind.TOOLCHAIN, Vendor.INTEL, format=Format.DOCKER_TAR)   # a dry run: which entry would be fetched
 oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 ```
 
@@ -84,7 +86,7 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 | `load_index(source=None, base_url=)` | `--index`, `--base-url` | `Index` (a list of `Artifact`); pass it, or a file path, as `index=` |
 
 - **Same words as the command line**: `kind` and `vendor` come first, every other option is keyword-only and spelled like its flag (`--artifact-version` is `version=`; `"2"` means the newest 2.x). `variant="auto"` takes the build `scan()` recommends.
-- **Enums or strings**: `Kind`, `Format`, `OS` and `Arch` (`Kind.RUNTIME == "runtime"`) are accepted everywhere a string is. Values this version does not know stay plain strings, so a newer index never breaks it.
+- **Enums first, strings accepted**: `Kind`, `Vendor`, `Format`, `OS`, `Arch` and `Variant` (only `Variant.AUTO`: variant ids are opaque) are the way to call it, and every field of an `Artifact` that has a member is that member (`artifact.kind is Kind.RUNTIME`). Each is a `str` (`Kind.RUNTIME == "runtime"`, JSON-safe), so plain strings work too. A value this version has no member for stays a plain string, so a newer index never breaks it, and a new member is an addition.
 - **Silent**: progress goes to the `progress(done, total)` callback and to `logging.getLogger("oaax_manager")` (INFO); importing the library changes nothing in your process. `output` is required: a toolchain is gigabytes.
 - **Errors** derive from `OaaxError`: `ResolveError`, `FetchError`, `IndexLoadError`.
 - **Another store**: `load_index("index.json", base_url="http://127.0.0.1:8000")` (https, or http on localhost; `python -m http.server` serves a directory).

@@ -40,13 +40,13 @@ oaax-manager fetch toolchain intel -o ./toolchains          # saves a .tar: then
 ```python
 import oaax_manager as oaax
 
-got = oaax.fetch("runtime", "intel", "downloads")   # verified, silent (progress= and logging for progress)
+got = oaax.fetch(oaax.Kind.RUNTIME, oaax.Vendor.INTEL, "downloads")   # verified, silent (progress= and logging for progress)
 got.runtime_library                                  # path of libRuntimeLibrary.so / RuntimeLibrary.dll
 oaax.scan()                                          # the report of `oaax-manager scan`
 oaax.resolve("toolchain", "intel", format="docker-tar")   # which artifact would be fetched
 ```
 
-Also `list_artifacts()`, `download()`, `load_index()`; `Kind`, `Format`, `OS` and `Arch` enums work wherever a string does. Errors derive from `OaaxError`. Public names: `oaax_manager.__all__`, under semantic versioning; the stability rules and exit codes are in the [GitHub README](https://github.com/OAAX-standard/oaax-manager#stability-0x).
+Also `list_artifacts()`, `download()`, `load_index()`; The enums `Kind`, `Vendor`, `Format`, `OS`, `Arch` and `Variant` are the way to call it; plain strings work too. Errors derive from `OaaxError`. Public names: `oaax_manager.__all__`, under semantic versioning; the stability rules and exit codes are in the [GitHub README](https://github.com/OAAX-standard/oaax-manager#stability-0x).
 
 ## Why you can trust a fetch
 

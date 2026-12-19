@@ -7,12 +7,12 @@ __version__ = "0.2.0"
 
 from .api import Fetched, ResolveError, download, fetch, list_artifacts, resolve, scan  # noqa: E402  (after __version__: cli imports it)
 from ._download import FetchError  # noqa: E402
-from .enums import OS, Arch, Format, Kind  # noqa: E402
+from .enums import OS, Arch, Format, Kind, Variant, Vendor  # noqa: E402
 from .errors import OaaxError  # noqa: E402
 from .index import Artifact, Index, IndexLoadError, load_index  # noqa: E402
 from ._scan import Check, Chip, Report, Runtime  # noqa: E402
 
 __all__ = [
     "OS", "Arch", "Artifact", "Check", "Chip", "FetchError", "Fetched", "Format", "Index", "IndexLoadError", "Kind", "OaaxError",
-    "Report", "ResolveError", "Runtime", "__version__", "download", "fetch", "list_artifacts", "load_index", "resolve", "scan",
+    "Report", "ResolveError", "Runtime", "Variant", "Vendor", "__version__", "download", "fetch", "list_artifacts", "load_index", "resolve", "scan",
 ]

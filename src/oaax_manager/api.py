@@ -31,7 +31,9 @@ from ._scan import scan as _scan
 from ._download import (
     FetchError, check_disk_space, download as _download, fetch_lock, part_bytes, progress_hook, safe_extract, sha256_file, verify_extracted,
 )
-from .enums import AUTO, Kind, plain
+from .enums import (
+    AUTO, ArchLike, FormatLike, Kind, KindLike, OSLike, VariantLike, VendorLike, plain,
+)
 from .errors import OaaxError
 from .index import Artifact, Index, host_platform, load_index, version_key
 from .system import System
@@ -85,9 +87,9 @@ def _index(index: IndexLike) -> list:
     return index if isinstance(index, list) else load_index(index)
 
 
-def list_artifacts(*, kind: str | None = None, vendor: str | None = None, index: IndexLike = None) -> list[Artifact]:
+def list_artifacts(*, kind: KindLike | None = None, vendor: VendorLike | None = None, index: IndexLike = None) -> list[Artifact]:
     """The entries of the index (the packaged one by default), optionally of one kind and vendor, in a stable order."""
-    kind = plain(kind)
+    kind, vendor = plain(kind), plain(vendor)
     rows = [a for a in _index(index) if kind in (None, a.kind) and vendor in (None, a.vendor)]
     return sorted(rows, key=lambda a: (a.kind, a.vendor, a.os, a.arch, a.variant or "", a.format or "", version_key(a.version)))
 
@@ -103,8 +105,9 @@ def _version_matches(wanted: str, have: str) -> bool:
     return have == wanted or have.startswith(wanted + ".")
 
 
-def resolve(kind: str, vendor: str, *, version: str | None = None, variant: str | None = None, os: str | None = None,
-            arch: str | None = None, format: str | None = None, index: IndexLike = None) -> Artifact:
+def resolve(kind: KindLike, vendor: VendorLike, *, version: str | None = None, variant: VariantLike | None = None,
+            os: OSLike | None = None, arch: ArchLike | None = None, format: FormatLike | None = None,
+            index: IndexLike = None) -> Artifact:
     """Pick exactly one artifact without downloading, or explain what to specify; never guess between variants or formats.
 
     Runtimes default to this machine's `os` and `arch`. Without `version` the newest release for the platform (and variant)
@@ -112,7 +115,8 @@ def resolve(kind: str, vendor: str, *, version: str | None = None, variant: str 
     Automation should pin `version`: "newest" moves when the store gets a new release.
     """
     index = _index(index)
-    kind, os, arch, format = plain(kind), plain(os), plain(arch), plain(format)
+    kind, vendor, variant = plain(kind), plain(vendor), plain(variant)
+    os, arch, format = plain(os), plain(arch), plain(format)
     kinds = sorted({a.kind for a in index})
     candidates = [a for a in index if a.kind == kind and a.vendor == vendor]
     if not candidates:
@@ -199,8 +203,8 @@ def _auto_variant(kind: str, vendor: str, os: str | None, arch: str | None, inde
     return runtime.recommended
 
 
-def fetch(kind: str, vendor: str, output: str | Path, *, version: str | None = None, variant: str | None = None,
-          os: str | None = None, arch: str | None = None, format: str | None = None, force: bool = False,
+def fetch(kind: KindLike, vendor: VendorLike, output: str | Path, *, version: str | None = None, variant: VariantLike | None = None,
+          os: OSLike | None = None, arch: ArchLike | None = None, format: FormatLike | None = None, force: bool = False,
           progress: Progress = None, index: IndexLike = None) -> Fetched:
     """`resolve(...)` then `download(...)`: the verified artifact in the `output` directory.
 

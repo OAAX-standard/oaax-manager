@@ -72,12 +72,18 @@ def test_resolve_picks_one_or_explains(store):
 
 
 def test_enums_and_strings_are_interchangeable(store):
-    from oaax_manager import OS, Arch, Kind
+    from oaax_manager import OS, Arch, Kind, Variant, Vendor
 
     assert Kind.RUNTIME == "runtime" and str(OS.LINUX) == "linux" and {"x86_64": 1}[Arch.X86_64] == 1
-    by_enum = api.resolve(Kind.RUNTIME, "cpu", os=OS.LINUX, arch=Arch.X86_64, index=store)
+    by_enum = api.resolve(Kind.RUNTIME, Vendor.CPU, os=OS.LINUX, arch=Arch.X86_64, index=store)
     assert by_enum == api.resolve("runtime", "cpu", os="linux", arch="x86_64", index=store)
-    assert type(by_enum.kind) is str  # an index value stays a plain string: a newer index may hold a kind with no member here
+    # known values come back as members (compare with `is`), so callers never need to spell a string
+    assert by_enum.kind is Kind.RUNTIME and by_enum.vendor is Vendor.CPU and by_enum.os is OS.LINUX and by_enum.arch is Arch.X86_64
+    assert api.resolve(Kind.RUNTIME, "nvidia", variant="cuda12", index=store).vendor == "nvidia"  # unknown vendor: plain str
+    assert Variant.AUTO == "auto" and [a.vendor for a in api.list_artifacts(vendor=Vendor.CPU, index=store)] == [Vendor.CPU, Vendor.CPU]
+    import json
+
+    assert json.loads(json.dumps(by_enum.kind)) == "runtime"
 
 
 def test_resolve_uses_the_given_platform(store):
@@ -221,6 +227,7 @@ def test_a_newer_index_is_read_as_far_as_it_is_understood(server, make_index):
     path = make_index([entry(root, "x.tar.gz", kind="bindings", os="android", arch="riscv64", format="zip-of-wheels", chip="x")])
     (art,) = load_index(path)
     assert (art.kind, art.os, art.arch, art.format) == ("bindings", "android", "riscv64", "zip-of-wheels")
+    assert type(art.kind) is str and type(art.os) is str  # no member for them in this version: plain strings, not an error
     assert api.resolve("bindings", "cpu", os="android", arch="riscv64", index=path)  # selectable without a release of the manager
 
 
