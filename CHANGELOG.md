@@ -2,6 +2,12 @@
 
 All notable changes to oaax-manager. Versions follow [semver](https://semver.org/); the artifact index (`index.json`) is part of each release.
 
+## [Unreleased]
+
+- Index: Intel 2.0.3 (runtime for Ubuntu and Windows, toolchain) and DEEPX 2.1.1 (DX-RT v3.5.0 runtimes for Ubuntu 20.04/22.04/24.04 on x86_64 and aarch64, Windows x86_64, and the toolchain). The index has 55 artifacts (46 runtimes, 8 toolchains, 1 wheel); the 2.0.0 entries are unchanged. Superseded Intel 2.0.1 and 2.0.2 and DEEPX 2.1.0 are not indexed.
+- `fetch runtime intel` and `fetch toolchain intel` now give 2.0.3 by default (newest version); pass `--artifact-version 2.0.0` for the old one.
+- DEEPX: the variant names the DX-RT version (`ubuntu22.04-dxrt3.3.2` is 2.0.0, `ubuntu22.04-dxrt3.5.0` is 2.1.1), so `--variant auto` still picks the build that matches the DX-RT installed on the machine. The DEEPX Windows runtime (`dxrt3.5.0`) is not detected by `scan`; use `--variant dxrt3.5.0`.
+
 ## [0.2.0] - 2026-10-30
 
 - `oaax-manager scan [--vendor V] [--json]`: which accelerators this machine has (CPU, Intel, NVIDIA incl. Jetson and DGX Spark, Hailo, DeepX; Linux and Windows) and whether an OAAX runtime can use them: driver, OS, glibc, libraries and versions are checked against the requirements of the OAAX docs, the first fix is named, and the `fetch` command is printed. Read-only: no root, nothing installed or loaded, tools run from an empty temporary directory.
