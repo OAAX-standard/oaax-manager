@@ -134,6 +134,7 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 - The `-o` directory may be a link to another disk. A toolchain `.tar` that is already downloaded and verified may be a link too; a link to anything else is replaced by the download, so point `-o` at the bigger disk instead.
 
 **No surprises**
+- **One version of each build per release.** A release of oaax-manager holds exactly one version of each runtime and toolchain (a vendor that needs two stacks, such as DeepX with DX-RT 3.3.x and 3.5.x, has one version per variant). The same command on the same release always fetches the same thing; a newer runtime needs a newer oaax-manager.
 - It never picks between builds for you (CUDA version, HailoRT version): it lists the choices.
 - `fetch toolchain` only downloads the tar. It does not touch Docker; run `docker load` yourself.
 - A hidden `.<name>.lock` file stays next to each target: it stops two fetches of the same target running at once. Leave it, or delete it when no fetch is running.

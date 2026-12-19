@@ -80,3 +80,12 @@ def test_colliding_keys_abort():
            "2026-10-24 11:26 1 s3://oaax/runtimes/2.0.0/CPU/x86_64/Ubuntu/library-.tar.gz\n"
     with pytest.raises(SystemExit):
         gen_index.catalog_from_listing(text)
+
+
+def test_a_new_version_replaces_the_same_build_of_the_old_one():
+    """One version per build: the index is never a set of versions to choose from."""
+    mk = lambda v, **kw: {"kind": "runtime", "vendor": "intel", "version": v, "os": "linux", "arch": "x86_64", "variant": None, "key": f"{v}/{kw.get('k', 'a')}", **kw}  # noqa: E731
+    previous = [mk("2.0.0"), mk("2.0.0", k="b", vendor="cpu"), mk("2.0.0", k="d", vendor="deepx", variant="dxrt3.3.2")]
+    merged = gen_index.merge(previous, [mk("2.0.3"), mk("2.1.1", k="e", vendor="deepx", variant="dxrt3.5.0")], "2.0.3")
+    assert sorted((a["vendor"], a["version"], a.get("variant")) for a in merged) == [
+        ("cpu", "2.0.0", None), ("deepx", "2.0.0", "dxrt3.3.2"), ("deepx", "2.1.1", "dxrt3.5.0"), ("intel", "2.0.3", None)]

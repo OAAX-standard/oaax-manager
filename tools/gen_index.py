@@ -145,6 +145,17 @@ def build_entry(item: dict, old: dict[str, dict]) -> dict:
     return {**item, "size": size, "etag": etag, "sha256": sha256_of(item["key"], size, etag)}
 
 
+def build_id(a: dict) -> tuple:
+    """A build is everything but its version: the index holds exactly one version of each build."""
+    return (a["kind"], a["vendor"], a["os"], a["arch"], a.get("variant"), a.get("format"))
+
+
+def merge(previous: list[dict], fresh: list[dict], version: str) -> list[dict]:
+    """Re-index `version`; a fresh entry replaces the same build of any other version (one version per build, never a set)."""
+    replaced = {build_id(a) for a in fresh}
+    return [a for a in previous if a["version"] != version and build_id(a) not in replaced] + fresh
+
+
 def differences(before: list[dict], after: list[dict]) -> list[str]:
     """What a regeneration would change. Whole entries are compared (vendor id, platform, variant, size, sha256), only the etag is ignored."""
     old, new = {a["key"]: a for a in before}, {a["key"]: a for a in after}
@@ -160,7 +171,7 @@ def differences(before: list[dict], after: list[dict]) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", default="2.0.0", help="OAAX version to (re)index; other versions stay as they are")
+    parser.add_argument("--version", default="2.0.0", help="OAAX version to (re)index; it replaces the same builds of older versions (one version per build)")
     parser.add_argument("--listing", action="append", type=Path, help="saved `s3cmd ls --recursive` output instead of calling s3cmd")
     parser.add_argument("--check", action="store_true", help="only report differences, do not write")
     args = parser.parse_args()
@@ -193,7 +204,7 @@ def main() -> int:
         print("index differs from the bucket:\n  " + "\n  ".join(problems), file=sys.stderr)
     if args.check:
         return 1 if problems else 0
-    artifacts = [a for a in previous if a["version"] != args.version] + fresh
+    artifacts = merge(previous, fresh, args.version)
     data = {"schema": 1, "base_url": BASE_URL, "artifacts": artifacts}
     INDEX.write_text(json.dumps(data, indent=2) + "\n")
     PARTIAL.unlink(missing_ok=True)

@@ -191,6 +191,13 @@ def test_vendor_without_a_wheel_points_to_what_it_has(bucket, capsys):
     assert "unknown kind 'wheel'" in capsys.readouterr().err
 
 
+def test_packaged_index_has_one_version_of_each_build():
+    """The release policy: a manager version always fetches the same version of a build; there is no set to choose from."""
+    index = load_index()
+    builds = [(a.kind, a.vendor, a.os, a.arch, a.variant, a.format) for a in index]
+    assert len(builds) == len(set(builds)), "two versions of one build: re-index with tools/gen_index.py (it replaces the old one)"
+
+
 def test_packaged_index_is_wellformed():
     index = load_index()
     assert index
