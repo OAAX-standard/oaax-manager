@@ -105,26 +105,28 @@ class Parser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = Parser(prog="oaax-manager", description="List and fetch OAAX runtimes, toolchains and conversion wheels.",
+    common = Parser(add_help=False)  # global options work before and after the subcommand
+    common.add_argument("--index", default=argparse.SUPPRESS, help="use this index.json instead of the packaged one (tests, private builds)")
+    common.add_argument("--base-url", default=argparse.SUPPRESS, help="download from this store instead (a mirror, or `python -m http.server`): https, or http on localhost")
+    parser = Parser(prog="oaax-manager", parents=[common], description="List and fetch OAAX runtimes, toolchains and conversion wheels.",
                     epilog="exit codes: 0 done, 1 `scan VENDOR`: not usable here, 2 wrong command line, 3 no (or several) matching artifact, "
                            "4 download failed, 5 index unreadable, 130 interrupted")
     parser.add_argument("--version", action="version", version=f"oaax-manager {__version__}")
-    parser.add_argument("--index", type=Path, help="use this index.json instead of the packaged one (tests, private builds)")
-    parser.add_argument("--base-url", help="download from this store instead (a mirror, or `python -m http.server`): https, or http on localhost")
     sub = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
+    add = lambda name, **kw: sub.add_parser(name, parents=[common], **kw)  # noqa: E731
 
-    p_list = sub.add_parser("list", help="show the available artifacts")
+    p_list = add("list", help="show the available artifacts")
     p_list.add_argument("--kind", help="runtime | toolchain")
     p_list.add_argument("--vendor")
     p_list.add_argument("--json", action="store_true", help="machine-readable output")
     p_list.set_defaults(func=cmd_list)
 
-    p_scan = sub.add_parser("scan", help="check which accelerators this machine has and whether a runtime can use them")
+    p_scan = add("scan", help="check which accelerators this machine has and whether a runtime can use them")
     p_scan.add_argument("vendor", nargs="?", help="only this runtime (see `list`); exit code 1 if it cannot be used here")
     p_scan.add_argument("--json", action="store_true", help="machine-readable output")
     p_scan.set_defaults(func=cmd_scan)
 
-    p_fetch = sub.add_parser("fetch", help="download and verify one artifact")
+    p_fetch = add("fetch", help="download and verify one artifact")
     p_fetch.add_argument("kind", help="runtime | toolchain (see `oaax-manager list`)")
     p_fetch.add_argument("vendor", help="see `oaax-manager list` (e.g. cpu, intel, nvidia-ort, nvidia-trt, hailo, deepx)")
     p_fetch.add_argument("--artifact-version", dest="version", help="default: the newest version available for your platform; `2` means the newest 2.x")
@@ -148,9 +150,11 @@ def main(argv: list[str] | None = None) -> int:
     handler = logging.StreamHandler(sys.stderr if args.json else sys.stdout)  # the library only logs; the CLI decides where the lines go
     handler.setFormatter(logging.Formatter("%(message)s"))
     log.addHandler(handler)
+    level = log.level
     log.setLevel(logging.INFO)
     try:
-        return args.func(args, load_index(args.index, base_url=args.base_url))
+        # absent unless given: an argparse default would override a value given before the subcommand
+        return args.func(args, load_index(getattr(args, "index", None), base_url=getattr(args, "base_url", None)))
     except UserError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -171,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_INTERRUPTED
     finally:
         log.removeHandler(handler)
+        log.setLevel(level)
 
 
 def run() -> None:

@@ -99,17 +99,62 @@ def test_a_version_prefix_picks_the_newest_inside_it(server, make_index):
     assert pick("2.0") != "2.0.0.1"  # "2.0" is a prefix on dot boundaries only: "2.01" or "20" never match
 
 
-def test_format_is_chosen_never_guessed(server, make_index):
+def test_a_toolchain_defaults_to_the_docker_tar_and_other_formats_are_chosen(server, make_index):
+    """A second format must never change what an existing `fetch toolchain V` command gets."""
     root, _ = server
     (root / "a.tar").write_bytes(b"a")
     (root / "b.whl").write_bytes(b"b")
     index = load_index(make_index([entry(root, "a.tar", kind="toolchain", os="any", arch="any", format="docker-tar"),
                                    entry(root, "b.whl", kind="toolchain", os="any", arch="any", format="wheel")]))
-    with pytest.raises(oaax_manager.ResolveError, match="--format"):
-        api.resolve("toolchain", "cpu", index=index)
+    assert api.resolve("toolchain", "cpu", index=index).key == "a.tar"
     assert api.resolve("toolchain", "cpu", format=oaax_manager.Format.WHEEL, index=index).key == "b.whl"
     with pytest.raises(oaax_manager.ResolveError, match="Formats available: docker-tar, wheel"):
         api.resolve("toolchain", "cpu", format="zip", index=index)
+
+
+def test_a_platform_build_next_to_any_builds_hides_nothing_and_guesses_nothing(server, make_index):
+    root, _ = server
+    for n in ("a.tar", "b.whl", "c.whl"):
+        (root / n).write_bytes(n.encode())
+    index = load_index(make_index([
+        entry(root, "a.tar", kind="toolchain", os="any", arch="any", format="docker-tar", vendor="acme"),
+        entry(root, "b.whl", kind="toolchain", os="any", arch="any", format="wheel", vendor="acme"),
+        entry(root, "c.whl", kind="toolchain", os="linux", arch="x86_64", format="wheel", vendor="acme")]))
+    assert api.resolve("toolchain", "acme", format="docker-tar", index=index).key == "a.tar"
+    assert api.resolve("toolchain", "acme", index=index).key == "a.tar"
+    with pytest.raises(oaax_manager.ResolveError, match="several builds match"):
+        api.resolve("toolchain", "acme", format="wheel", index=index)  # any-wheel and linux-wheel: the caller chooses os/arch
+
+
+def test_a_format_this_version_cannot_extract_does_not_hide_the_newest_it_can(server, make_index):
+    root, _ = server
+    for n in ("a.tar.gz", "b.zip"):
+        (root / n).write_bytes(n.encode())
+    index = load_index(make_index([entry(root, "a.tar.gz", version="20.0.0"), entry(root, "b.zip", version="21.0.0", format="zip")]))
+    assert api.resolve("runtime", "cpu", index=index).version == "20.0.0"
+
+
+def test_builds_of_one_version_get_different_file_names(server, make_index):
+    root, _ = server
+    for n in ("x86.tar.gz", "arm.tar.gz"):
+        (root / n).write_bytes(n.encode())
+    a, b = load_index(make_index([entry(root, "x86.tar.gz", kind="bindings", arch="x86_64"), entry(root, "arm.tar.gz", kind="bindings", arch="aarch64")]))
+    assert api.local_filename(a) != api.local_filename(b) and api.local_filename(a).endswith(".tar.gz")
+
+
+def test_global_options_work_after_the_subcommand_too(store_path, capsys):
+    assert cli.main(["list", "--index", str(store_path)]) == 0
+    assert cli.main(["list", "--index", "https://example.com/index.json"]) == 5  # a URL is a clear error, not a mangled path
+    capsys.readouterr()
+
+
+def test_the_cli_leaves_the_library_logger_as_it_found_it(store_path, capsys):
+    import logging
+
+    before = logging.getLogger("oaax_manager").level
+    cli.main(["--index", str(store_path), "list"])
+    assert logging.getLogger("oaax_manager").level == before and not logging.getLogger("oaax_manager").handlers
+    capsys.readouterr()
 
 
 def test_fetch_is_silent_and_returns_a_result(store, tmp_path, capsys):

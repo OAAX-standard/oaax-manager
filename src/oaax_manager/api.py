@@ -40,6 +40,7 @@ log = logging.getLogger("oaax_manager")
 Progress = Optional[Callable[[int, int], None]]  # called with (bytes done, bytes total) while a file downloads
 IndexLike = Union[Index, list, str, Path, None]  # an Index, any list of Artifact, a path to an index file, or None for the packaged one
 RUNTIME_LIBRARIES = ("libRuntimeLibrary.so", "RuntimeLibrary.dll")
+DEFAULT_FORMAT = {"toolchain": "docker-tar"}  # what a kind means when --format is left out; a later format never changes that
 RUNTIME_FORMATS = (None, "tar.gz")  # what `fetch` can extract for a runtime; a newer index may add others
 
 
@@ -130,7 +131,7 @@ def resolve(kind: str, vendor: str, *, version: str | None = None, variant: str 
         host_os, host_arch = host_platform()
         want_os, want_arch = os or host_os, arch or host_arch
         platforms = sorted({f"{a.os}-{a.arch}" for a in candidates})
-        candidates = [a for a in candidates if a.os == want_os and a.arch == want_arch]
+        candidates = [a for a in candidates if a.os in ("any", want_os) and a.arch in ("any", want_arch)]
         where = f" for {want_os}-{want_arch}"
         if not candidates:
             raise ResolveError(
@@ -142,6 +143,11 @@ def resolve(kind: str, vendor: str, *, version: str | None = None, variant: str 
         candidates = [a for a in candidates if _version_matches(version, a.version)]
         if not candidates:
             raise ResolveError(f"no {kind} {vendor} version {version}{where}. Versions available{where}: {', '.join(versions)}")
+    if kind == "runtime":  # a format this version cannot extract must not hide the newest one it can
+        usable = [a for a in candidates if a.format in RUNTIME_FORMATS]
+        candidates = usable or candidates
+    if not format and kind in DEFAULT_FORMAT and DEFAULT_FORMAT[kind] in {a.format for a in candidates}:
+        format = DEFAULT_FORMAT[kind]
     if format:
         have = sorted({a.format for a in candidates if a.format})
         candidates = [a for a in candidates if a.format == format]
@@ -229,8 +235,12 @@ def download(artifact: Artifact, output: str | Path, *, force: bool = False, pro
 def local_filename(a: Artifact) -> str:
     """The version is part of the name, so fetching 2.1.0 into the same output never replaces the verified 2.0.0 (nor shares its .part).
     A wheel keeps its name as published: pip and uv refuse a renamed one."""
-    path = Path(a.filename)
-    return a.filename if a.format == "wheel" or a.version in a.filename else f"{path.stem}-{a.version}{path.suffix}"
+    if a.format == "wheel":
+        return a.filename
+    base, dot, extension = a.filename.partition(".")
+    extra = [] if a.version in a.filename else [a.version]
+    extra += [x for x in (a.variant, None if a.os == "any" else a.os, None if a.arch == "any" else a.arch) if x]  # builds of one version must not share a name
+    return "-".join([base, *extra]) + dot + extension
 
 
 def _fetch_file(a: Artifact, out: Path, force: bool) -> Path:

@@ -64,16 +64,16 @@ def version_key(version: str) -> tuple[int, ...]:
 def validate_entry(a: dict) -> None:
     """Reject anything that could escape the output directory or make a verification meaningless."""
     checks = [
-        (bool(NAME.match(a["kind"])), "kind"),  # shapes only: the index, not this code, says which kinds, OSes and architectures exist
-        (a["os"] == "any" or bool(NAME.match(a["os"])), "os"),
-        (a.get("format") is None or bool(NAME.match(a["format"])), "format"),
-        (a["arch"] == "any" or bool(NAME.match(a["arch"])), "arch"),
-        (bool(NAME.match(a["vendor"])), "vendor"),
-        (bool(VERSION.match(a["version"])), "version"),
-        (a.get("variant") is None or bool(NAME.match(a["variant"])), "variant"),
+        (bool(NAME.fullmatch(a["kind"])), "kind"),  # shapes only: the index, not this code, says which kinds, OSes and architectures exist
+        (a["os"] == "any" or bool(NAME.fullmatch(a["os"])), "os"),
+        (a.get("format") is None or bool(NAME.fullmatch(a["format"])), "format"),
+        (a["arch"] == "any" or bool(NAME.fullmatch(a["arch"])), "arch"),
+        (bool(NAME.fullmatch(a["vendor"])), "vendor"),
+        (bool(VERSION.fullmatch(a["version"])), "version"),
+        (a.get("variant") is None or bool(NAME.fullmatch(a["variant"])), "variant"),
         (type(a["size"]) is int and a["size"] > 0, "size"),
-        (isinstance(a["sha256"], str) and bool(SHA256.match(a["sha256"])), "sha256"),
-        (isinstance(a["key"], str) and all(KEY_PART.match(p) for p in a["key"].split("/")), "key"),
+        (isinstance(a["sha256"], str) and bool(SHA256.fullmatch(a["sha256"])), "sha256"),
+        (isinstance(a["key"], str) and all(KEY_PART.fullmatch(p) for p in a["key"].split("/")), "key"),
         (a["key"].rsplit("/", 1)[-1].split(".")[0].lower() not in WINDOWS_RESERVED, "key"),
     ]
     for ok, field in checks:

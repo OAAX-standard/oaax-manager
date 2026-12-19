@@ -27,7 +27,7 @@ Needs [uv](https://docs.astral.sh/uv/) (it also provides Python 3.9+ if you have
 | `oaax-manager scan [VENDOR] [--json]` | which accelerators this machine has and whether a runtime can use them: [details below](#scan-this-machine) |
 | `oaax-manager fetch runtime <vendor>` | picks this machine's OS/arch, extracts to `./runtime-<vendor>-<version>-<os>-<arch>[-<variant>]/` (the hidden `.oaax-manager.json` inside records what was extracted) |
 | `oaax-manager fetch toolchain <vendor>` | saves `<name>-<version>.tar`; then `docker load -i <file>` |
-| `oaax-manager fetch toolchain <vendor> --format wheel` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`; `--format` is needed only when a vendor has both); then `uv tool install <file>` |
+| `oaax-manager fetch toolchain <vendor> --format wheel` | saves the Python conversion wheel under its published name (no Docker; e.g. `nvidia-trt`; `--format wheel`; the default toolchain format is the Docker tar); then `uv tool install <file>` |
 
 ```bash
 oaax-manager list --kind toolchain --vendor intel
@@ -85,7 +85,7 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 
 - **Same words as the command line**: `kind` and `vendor` come first, every other option is keyword-only and spelled like its flag (`--artifact-version` is `version=`; `"2"` means the newest 2.x). `variant="auto"` takes the build `scan()` recommends.
 - **Enums or strings**: `Kind`, `Format`, `OS` and `Arch` (`Kind.RUNTIME == "runtime"`) are accepted everywhere a string is. Values this version does not know stay plain strings, so a newer index never breaks it.
-- **Silent**: progress goes to the `progress(done, bytes)` callback and to `logging.getLogger("oaax_manager")` (INFO); importing the library changes nothing in your process. `output` is required: a toolchain is gigabytes.
+- **Silent**: progress goes to the `progress(done, total)` callback and to `logging.getLogger("oaax_manager")` (INFO); importing the library changes nothing in your process. `output` is required: a toolchain is gigabytes.
 - **Errors** derive from `OaaxError`: `ResolveError`, `FetchError`, `IndexLoadError`.
 - **Another store**: `load_index("index.json", base_url="http://127.0.0.1:8000")` (https, or http on localhost; `python -m http.server` serves a directory).
 
