@@ -17,6 +17,19 @@
     },
     {
       "kind": "toolchain",
+      "vendor": "deepx",
+      "version": "2.0.0",
+      "os": "any",
+      "arch": "any",
+      "variant": "dxrt3.3.2",
+      "key": "conversion-toolchain/2.0.0/DEEPX/oaax-deepx-toolchain.tar",
+      "size": 6123229696,
+      "etag": "d061ceccb140aaab8fa066126c8444dc-390",
+      "sha256": "8412d15ccd8a6b736649acfb7624051a78a84b61b8e3ec02258704007cff7224",
+      "format": "docker-tar"
+    },
+    {
+      "kind": "toolchain",
       "vendor": "hailo",
       "version": "2.0.0",
       "os": "any",
@@ -530,7 +543,7 @@
       "version": "2.1.1",
       "os": "any",
       "arch": "any",
-      "variant": null,
+      "variant": "dxrt3.5.0",
       "format": "docker-tar",
       "key": "conversion-toolchain/2.1.1/DEEPX/oaax-deepx-toolchain.tar",
       "size": 7040542720,

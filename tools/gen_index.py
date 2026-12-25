@@ -25,7 +25,7 @@ from pathlib import Path
 
 BASE_URL = "https://nbg1.your-objectstorage.com/oaax"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from oaax_manager.index import validate_entry, version_key  # noqa: E402  (the loader's own rules: never write what it would reject)
+from oaax_manager._index import validate_entry, version_key  # noqa: E402  (the loader's own rules: never write what it would reject)
 
 INDEX = Path(__file__).resolve().parent.parent / "src" / "oaax_manager" / "index.json"
 PARTIAL = INDEX.with_name("index.partial.json")  # finished entries of an interrupted run (git-ignored)
@@ -99,7 +99,18 @@ def catalog_from_listing(text: str) -> list[dict]:
     ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"], i.get("format")) for i in items]
     if len(ids) != len(set(ids)):
         raise SystemExit("two bucket keys map to the same (kind, vendor, version, os, arch, variant, format): fix classify()")
+    tag_toolchains(items)
     return sorted(items, key=lambda i: i["key"])
+
+
+def tag_toolchains(items: list[dict]) -> None:
+    """A DEEPX model loads only in a DX-RT at least as new as its compiler's, so the toolchain is one build per DX-RT version:
+    it takes the `dxrt...` part that all runtimes of its vendor and version share."""
+    for tool in (i for i in items if i["kind"] == "toolchain"):
+        stacks = {next((p for p in (r["variant"] or "").split("-") if p.startswith("dxrt")), None)
+                  for r in items if r["kind"] == "runtime" and (r["vendor"], r["version"]) == (tool["vendor"], tool["version"])}
+        if len(stacks) == 1:
+            tool["variant"] = stacks.pop()
 
 
 def list_bucket(version: str) -> str:

@@ -15,7 +15,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .index import ARCH_ALIASES, OS_NAMES
+from ._index import ARCH_ALIASES, OS_NAMES
 
 NOT_FOUND, TIMED_OUT = 127, 124  # the shell's exit codes for a missing program and for `timeout`
 

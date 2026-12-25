@@ -10,7 +10,7 @@
 
 Conventions (the command line follows the same ones):
 - `kind`, `vendor` are positional; every other option is keyword-only and spelled like the long flag (`--arch` is `arch=`).
-- Kind, OS, architecture and format may be given as the enums of `oaax_manager.enums` or as plain strings; a value this version
+- Kind, OS, architecture and format may be given as the enums of `oaax_manager` or as plain strings; a value this version
   does not know is passed on as it is, so a newer index keeps working.
 - Nothing is printed. Progress lines go to `logging.getLogger("oaax_manager")` at INFO, byte progress to the `progress` callback.
 - Errors derive from `OaaxError`: `ResolveError` (no match, or several), `FetchError`, `IndexLoadError`.
@@ -31,10 +31,10 @@ from ._scan import scan as _scan
 from ._download import (
     FetchError, check_disk_space, download as _download, fetch_lock, part_bytes, progress_hook, safe_extract, sha256_file, verify_extracted,
 )
-from .enums import Arch, Format, Kind, OS, Variant, Vendor, plain
-from .errors import OaaxError
-from .index import Artifact, Index, host_platform, load_index, version_key
-from .system import System
+from ._enums import Arch, Format, Kind, OS, Variant, Vendor, plain
+from ._errors import OaaxError
+from ._index import Artifact, Index, host_platform, load_index, version_key
+from ._system import System
 
 log = logging.getLogger("oaax_manager")
 Progress = Optional[Callable[[int, int], None]]  # called with (bytes done, bytes total) while a file downloads
@@ -103,8 +103,8 @@ def resolve(kind: Kind | str, vendor: Vendor | str, *, version: str | None = Non
             index: IndexLike = None) -> Artifact:
     """Pick exactly one artifact without downloading, or explain what to specify; never guess between variants or formats.
 
-    Runtimes default to this machine's `os` and `arch`. Without `version` the newest release for the platform (and variant)
-    is chosen (a release of oaax-manager holds one version of each build, so there is rarely a choice). `variant="auto"`
+    Runtimes default to this machine's `os` and `arch`. Without `version` the newest release of each build (variant, format)
+    is taken (a release of oaax-manager holds one version of each build), so several variants are always a choice. `variant="auto"`
     takes the build `scan()` recommends here.
     """
     index = _index(index)
@@ -162,8 +162,7 @@ def resolve(kind: Kind | str, vendor: Vendor | str, *, version: str | None = Non
                 + (" Pass --os/--arch to look at another platform." if kind == "runtime" else "")
             )
         candidates = wanted
-    newest = max(version_key(a.version) for a in candidates)  # the newest that exists for this platform, variant and version prefix
-    candidates = [a for a in candidates if version_key(a.version) == newest]
+    candidates = _newest_builds(candidates)
     if len(candidates) > 1:
         options = []
         for field, flag in (("variant", "--variant"), ("format", "--format")):
@@ -173,6 +172,23 @@ def resolve(kind: Kind | str, vendor: Vendor | str, *, version: str | None = Non
         hint = ", or `--variant auto` to use what `oaax-manager scan` finds on this machine" if kind == "runtime" else ""
         raise ResolveError(f"several builds match; choose one with {' and '.join(options) or 'more options'}{hint}", candidates)
     return candidates[0]
+
+
+def _newest_builds(candidates: list) -> list:
+    """The newest version of each build. A newer version of one variant must not hide another (DEEPX: one per DX-RT version)."""
+    newest: dict = {}
+    for a in candidates:
+        build = (a.variant, a.format, a.os, a.arch)
+        if build not in newest or version_key(a.version) > version_key(newest[build].version):
+            newest[build] = a
+    return list(newest.values())
+
+
+def toolchain_variant(index: list, vendor: str, runtime_variant: str | None) -> str | None:
+    """The toolchain build whose models the runtime variant can load: its name is part of the runtime's
+    (toolchain `dxrt3.3.2`, runtime `ubuntu22.04-dxrt3.3.2`). None when the toolchain has no variants."""
+    parts = set((runtime_variant or "").split("-"))
+    return next((a.variant for a in index if a.kind == "toolchain" and a.vendor == vendor and a.variant in parts), None)
 
 
 def _auto_variant(kind: str, vendor: str, os: str | None, arch: str | None, index: list) -> str | None:

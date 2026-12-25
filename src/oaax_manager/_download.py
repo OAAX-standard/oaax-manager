@@ -23,7 +23,7 @@ from contextvars import ContextVar
 from typing import Callable, Optional
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .errors import OaaxError
+from ._errors import OaaxError
 
 CHUNK = 1 << 20
 # Slow-loris guard: `timeout=60` only limits silence, a server sending one byte a minute never trips it.

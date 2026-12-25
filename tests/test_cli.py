@@ -5,8 +5,8 @@ import sys
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import api, cli
-from oaax_manager.index import load_index
+from oaax_manager import _api as api, _cli as cli
+from oaax_manager._index import load_index
 
 
 def run(index, *argv):
@@ -55,7 +55,7 @@ def test_list_footer_says_a_star_only_means_the_build_fits(bucket, monkeypatch, 
 
 
 def test_list_filter_without_match_is_an_error(bucket, capsys):
-    assert run(bucket[1], "list", "--vendor", "nope") == 2
+    assert run(bucket[1], "list", "--vendor", "nope") == 3
     assert "no artifact matches" in capsys.readouterr().err
 
 
@@ -276,9 +276,9 @@ def test_pyz_bytes_do_not_depend_on_time_zone_mtimes_or_umask(tmp_path, monkeypa
     if hasattr(os, "tzset"):
         monkeypatch.setenv("TZ", "Pacific/Auckland")
         os.tzset()
-    os.utime(build_pyz.PACKAGE / "cli.py", (1, 1))  # same content, different mtime
+    os.utime(build_pyz.PACKAGE / "_cli.py", (1, 1))  # same content, different mtime
     second = build_pyz.build(tmp_path / "b.pyz").read_bytes()
-    os.utime(build_pyz.PACKAGE / "cli.py", None)
+    os.utime(build_pyz.PACKAGE / "_cli.py", None)
     assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()
     assert {i.date_time for i in zipfile.ZipFile(tmp_path / "a.pyz").infolist()} == {(2025, 10, 27, 12, 6, 2)}
 

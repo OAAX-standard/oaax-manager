@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from .enums import OS, Arch, Format, Kind, Vendor, coerce
-from .errors import OaaxError
+from ._enums import OS, Arch, Format, Kind, Vendor, coerce
+from ._errors import OaaxError
 
 ARCH_ALIASES = {"amd64": "x86_64", "x86_64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 OS_NAMES = {"linux": "linux", "windows": "windows", "darwin": "macos"}

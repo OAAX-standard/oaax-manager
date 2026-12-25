@@ -28,13 +28,14 @@ The artifact bucket does not allow public listing, so the package ships `src/oaa
 
 - **Regenerate** it with `uv run tools/gen_index.py` (maintainers with `s3cmd` read access). It lists the bucket, derives vendor, platform and variant from the key layout (no hand-written catalogue), and hashes whatever is new or changed.
 - **Check** it with `--check`: exit 1 if the index no longer matches the bucket (any field but the etag), exit 2 if it could not check (no `s3cmd`, network).
+- **DEEPX toolchains** carry the `dxrt...` variant shared by the runtimes of the same version: a toolchain variant is a name that is part of the runtime variants it serves.
 - **Variant names** (`cuda12`, `jetson-cuda12`, `ubuntu22.04-trt11-cuda13`, `hailort4.20.0`, ...) are derived from the key and kept stable.
-- Three kinds are indexed: `runtime`, `toolchain` (Docker tar) and `wheel` (`oaax_<name>_conversion-<version>-py3-none-any.whl`, the Python conversion toolchain). A wheel whose version differs from its folder's is skipped, not guessed. A new kind needs a `KINDS` entry in `index.py`, a pattern in `gen_index.py` and a hint in `fetch_file`.
+- Three kinds are indexed: `runtime`, `toolchain` (Docker tar) and `wheel` (`oaax_<name>_conversion-<version>-py3-none-any.whl`, the Python conversion toolchain). A wheel whose version differs from its folder's is skipped, not guessed. A new kind needs a `KINDS` entry in `_index.py`, a pattern in `gen_index.py` and a hint in `fetch_file`.
 - **Stale pins:** today the vendor CI re-uploads `2.0.0` artifacts on every build, so a pinned hash can go stale. The CLI then fails with a clear message instead of installing something unverified. Immutable per-release artifacts are the real fix.
 
 ## How `scan` works
 
-`src/oaax_manager/system.py` is the only code that touches the machine (files, `ldconfig`, vendor tools); `scan.py` holds the logic. Tests replace `System` with a fake (`tests/test_scan.py`), so a rule is tested with data, not hardware.
+`src/oaax_manager/_system.py` is the only code that touches the machine (files, `ldconfig`, vendor tools); `_scan.py` holds the logic. Tests replace `System` with a fake (`tests/test_scan.py`), so a rule is tested with data, not hardware.
 
 - **Rules come from the docs**: the "Requirements" section of each chip's page in the [OAAX docs](https://github.com/OAAX-standard/OAAX/tree/main/docs). Change the docs and the rule together; quote the sentence in the test.
 - **Variants come from the index**: a new build there is considered without code, but its name must match what the scan understands (a test checks every indexed variant).

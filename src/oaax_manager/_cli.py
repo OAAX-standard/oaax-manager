@@ -18,11 +18,11 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .api import ResolveError, human_size, list_artifacts, log, resolve, download, scan
+from ._api import ResolveError, human_size, list_artifacts, log, resolve, download, scan, toolchain_variant
 from ._download import FetchError, terminal_progress
-from .enums import VENDOR_DESCRIPTIONS, Format, Kind
-from .errors import OaaxError
-from .index import Artifact, IndexLoadError, host_platform, load_index, version_key
+from ._enums import VENDOR_DESCRIPTIONS, Format, Kind
+from ._errors import OaaxError
+from ._index import Artifact, IndexLoadError, host_platform, load_index, version_key
 from ._scan import render, to_dict
 
 EXIT_NOT_USABLE, EXIT_USAGE, EXIT_NO_MATCH, EXIT_FETCH, EXIT_INDEX, EXIT_INTERRUPTED = 1, 2, 3, 4, 5, 130
@@ -56,6 +56,10 @@ def summary(rows: list[Artifact]) -> list[tuple]:
 def cmd_list(args: argparse.Namespace, index: list[Artifact]) -> int:
     host_os, host_arch = host_platform()
     rows = list_artifacts(kind=args.kind, vendor=args.vendor, index=index)
+    if not rows:  # the same exit code as `fetch` and `scan` for something the index does not hold
+        have = list_artifacts(index=index)
+        raise ResolveError(f"no artifact matches this filter. Vendors: {', '.join(sorted({a.vendor for a in have}))}; "
+                           f"kinds: {', '.join(sorted({a.kind for a in have}))}")
     if args.summary:
         if args.json:
             emit({"vendors": [dict(zip(("vendor", "description", "runtime", "toolchain", "platforms"), r)) for r in summary(rows)]})
@@ -69,8 +73,6 @@ def cmd_list(args: argparse.Namespace, index: list[Artifact]) -> int:
     if args.json:
         emit({"artifacts": [dataclasses.asdict(a) for a in rows]})
         return 0
-    if not rows:
-        raise UserError("no artifact matches this filter (run `oaax-manager list` to see everything)")
     header = ("KIND", "VENDOR", "VERSION", "VARIANT", "FORMAT", "OS", "ARCH", "SIZE", "")
     table = [header] + [
         (a.kind, a.vendor, a.version, a.variant or "-", a.format or "-", a.os, a.arch, human_size(a.size),
@@ -89,7 +91,7 @@ def cmd_scan(args: argparse.Namespace, index: list[Artifact]) -> int:
     """Exit 0 when the scan ran; with a VENDOR, 1 when that runtime cannot be used here (for scripts)."""
     vendors = sorted({a.vendor for a in index if a.kind == Kind.RUNTIME})
     if args.vendor and args.vendor not in vendors:
-        raise UserError(f"no runtime for vendor {args.vendor!r}. Available: {', '.join(vendors)}")
+        raise ResolveError(f"no runtime for vendor {args.vendor!r}. Available: {', '.join(vendors)}")
     report = scan(index=index)
     if not report.supported and not args.json:
         raise UserError(report.reason)
@@ -112,7 +114,8 @@ def next_steps(report, index: list[Artifact], only: str | None = None) -> str:
         formats = sorted({a.format for a in index if a.kind == Kind.TOOLCHAIN and a.vendor == r.vendor and a.format})
         if not formats:
             continue
-        lines.append(f"    oaax-manager fetch toolchain {r.vendor}" + ("" if report.docker else "   (needs Docker, which was not found)"))
+        match = toolchain_variant(index, r.vendor, r.recommended)
+        lines.append(f"    oaax-manager fetch toolchain {r.vendor}" + (f" --variant {match}" if match else "") + ("" if report.docker else "   (needs Docker, which was not found)"))
         if Format.WHEEL in formats:
             lines.append(f"    oaax-manager fetch toolchain {r.vendor} --format wheel   (Python package, no Docker)")
     return "\n".join(lines) if len(lines) > 2 else ""
@@ -130,7 +133,7 @@ def detect_vendor(kind: str, index: list[Artifact]) -> tuple[str, str | None]:
     pick = (found or report.usable_runtimes or [None])[0]
     if pick is None:
         raise UserError("no runtime is usable on this machine (see `oaax-manager scan` for what to fix); name a vendor to fetch anyway")
-    return pick.vendor, pick.recommended if kind == Kind.RUNTIME else None
+    return pick.vendor, pick.recommended if kind == Kind.RUNTIME else toolchain_variant(index, pick.vendor, pick.recommended)
 
 
 def cmd_fetch(args: argparse.Namespace, index: list[Artifact]) -> int:
@@ -257,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run() -> None:
-    """Entry point for the zipapp (`-m oaax_manager.cli:run`): zipapp drops main()'s return value."""
+    """Entry point for the zipapp (`-m oaax_manager._cli:run`): zipapp drops main()'s return value."""
     sys.exit(main())
 
 

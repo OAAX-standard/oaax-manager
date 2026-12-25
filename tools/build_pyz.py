@@ -15,7 +15,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "oaax_manager"
 # zipapp would stamp local time, filesystem order and the umask into the archive: write it ourselves.
-MAIN = b"from oaax_manager.cli import run\n\nrun()\n"
+MAIN = b"from oaax_manager._cli import run\n\nrun()\n"
 
 
 def build(output: Path) -> Path:

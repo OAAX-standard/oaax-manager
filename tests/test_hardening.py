@@ -14,7 +14,7 @@ import threading
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import api, cli, _download as download
+from oaax_manager import _api as api, _cli as cli, _download as download
 from oaax_manager._download import FetchError, fetch_lock, safe_extract
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
@@ -326,7 +326,7 @@ def test_every_entry_the_generator_makes_from_the_real_listing_loads(tmp_path):
     entries = [{**i, "sha256": "a" * 64, "etag": "e"} for i in gen_index.catalog_from_listing(text)]
     path = tmp_path / "i.json"
     path.write_text(json.dumps({"schema": 1, "base_url": "https://example.com", "artifacts": entries}))
-    from oaax_manager.index import load_index
+    from oaax_manager._index import load_index
     assert len(load_index(path)) == 44
 
 
@@ -431,7 +431,7 @@ def test_a_locked_archive_does_not_fail_a_good_extraction(bucket, tmp_path, monk
 
 # adversary final report: mutations that survived (tests that could not fail)
 def test_versions_order_numerically():
-    from oaax_manager.index import version_key
+    from oaax_manager._index import version_key
     assert version_key("2.10.0") > version_key("2.9.0") > version_key("2.0.0")
     assert max(["2.9.0", "2.10.0", "2.2.0"], key=version_key) == "2.10.0"
 
@@ -444,7 +444,7 @@ def test_versions_order_numerically():
 ])
 def test_host_platform_spellings(monkeypatch, system, machine, expected):
     import platform
-    from oaax_manager import index
+    from oaax_manager import _index as index
     monkeypatch.setattr(platform, "system", lambda: system)
     monkeypatch.setattr(platform, "machine", lambda: machine)
     assert index.host_platform() == expected
@@ -457,7 +457,7 @@ def test_host_platform_spellings(monkeypatch, system, machine, expected):
     ("file:///etc/passwd", False),
 ])
 def test_base_url_rules(tmp_path, base, ok):
-    from oaax_manager.index import IndexLoadError, load_index
+    from oaax_manager._index import IndexLoadError, load_index
     path = tmp_path / "i.json"
     path.write_text(json.dumps({"schema": 1, "base_url": base, "artifacts": []}))
     if ok:
