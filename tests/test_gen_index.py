@@ -89,3 +89,13 @@ def test_a_new_version_replaces_the_same_build_of_the_old_one():
     merged = gen_index.merge(previous, [mk("2.0.3"), mk("2.1.1", k="e", vendor="deepx", variant="dxrt3.5.0")], "2.0.3")
     assert sorted((a["vendor"], a["version"], a.get("variant")) for a in merged) == [
         ("cpu", "2.0.0", None), ("deepx", "2.0.0", "dxrt3.3.2"), ("deepx", "2.1.1", "dxrt3.5.0"), ("intel", "2.0.3", None)]
+
+
+def test_reindexing_an_old_version_does_not_downgrade_a_newer_build():
+    """#25 + the one-version policy: the default `--version 2.0.0` run must leave Intel 2.0.3 alone."""
+    mk = lambda v, **kw: {"kind": "runtime", "vendor": "intel", "version": v, "os": "linux", "arch": "x86_64", "variant": None, "key": v, **kw}  # noqa: E731
+    previous = [mk("2.0.3"), mk("2.0.0", vendor="cpu")]
+    fresh = gen_index.not_superseded([mk("2.0.0"), mk("2.0.0", vendor="cpu")], previous, "2.0.0")
+    assert [a["vendor"] for a in fresh] == ["cpu"]
+    merged = gen_index.merge(previous, fresh, "2.0.0")
+    assert sorted((a["vendor"], a["version"]) for a in merged) == [("cpu", "2.0.0"), ("intel", "2.0.3")]

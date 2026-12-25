@@ -25,7 +25,7 @@ from pathlib import Path
 
 BASE_URL = "https://nbg1.your-objectstorage.com/oaax"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from oaax_manager.index import validate_entry  # noqa: E402  (the loader's own rules: never write what it would reject)
+from oaax_manager.index import validate_entry, version_key  # noqa: E402  (the loader's own rules: never write what it would reject)
 
 INDEX = Path(__file__).resolve().parent.parent / "src" / "oaax_manager" / "index.json"
 PARTIAL = INDEX.with_name("index.partial.json")  # finished entries of an interrupted run (git-ignored)
@@ -150,6 +150,12 @@ def build_id(a: dict) -> tuple:
     return (a["kind"], a["vendor"], a["os"], a["arch"], a.get("variant"), a.get("format"))
 
 
+def not_superseded(items: list[dict], previous: list[dict], version: str) -> list[dict]:
+    """Drop the builds of `version` that the index already holds in a newer version: re-indexing 2.0.0 must not downgrade 2.0.3."""
+    newer = {build_id(a) for a in previous if version_key(a["version"]) > version_key(version)}
+    return [i for i in items if build_id(i) not in newer]
+
+
 def merge(previous: list[dict], fresh: list[dict], version: str) -> list[dict]:
     """Re-index `version`; a fresh entry replaces the same build of any other version (one version per build, never a set)."""
     replaced = {build_id(a) for a in fresh}
@@ -182,6 +188,7 @@ def main() -> int:
         raise SystemExit(f"no runtime/toolchain found for version {args.version}")
 
     previous = json.loads(INDEX.read_text())["artifacts"] if INDEX.exists() else []
+    catalog = not_superseded(catalog, previous, args.version)
     old = {a["key"]: a for a in previous}
     if PARTIAL.exists():
         old.update({a["key"]: a for a in json.loads(PARTIAL.read_text())["artifacts"]})

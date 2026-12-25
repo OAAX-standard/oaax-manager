@@ -32,7 +32,8 @@ def bucket(server, make_index):
 
 
 def host(monkeypatch, os_="linux", arch="x86_64"):
-    monkeypatch.setattr(api, "host_platform", lambda: (os_, arch))
+    for module in (api, cli):  # resolve() picks by it in api, `list` marks its `*` rows by it in cli
+        monkeypatch.setattr(module, "host_platform", lambda: (os_, arch))
 
 
 def test_list_marks_host_runtimes(bucket, monkeypatch, capsys):
@@ -410,3 +411,12 @@ def test_vendor_in_the_index_cannot_choose_the_output_directory(tmp_path, capsys
                                 "artifacts": [{**GOOD, "vendor": "x/../../../../PWNED"}]}))
     assert run(path, "fetch", "runtime", "x/../../../../PWNED", "-o", str(tmp_path / "work/out")) == 5
     assert not list(tmp_path.rglob("PWNED*"))
+
+
+@pytest.mark.parametrize("flags", [("--os", "windows"), ("--arch", "aarch64")])
+def test_fetch_for_another_platform_needs_a_vendor(bucket, monkeypatch, tmp_path, capsys, flags):
+    """Without a vendor, `fetch` picks from a scan of this machine: its accelerator and variant say nothing about another one."""
+    monkeypatch.setattr(cli, "scan", lambda **kw: pytest.fail("must not scan"))
+    assert run(bucket[1], "fetch", "runtime", *flags, "-o", str(tmp_path / "out")) == 2
+    assert "name a vendor" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()

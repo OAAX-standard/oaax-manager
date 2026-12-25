@@ -1,7 +1,7 @@
 """`oaax-manager scan`: which accelerators this machine has, and whether an OAAX runtime can use them.
 
-The requirements are the ones of the OAAX docs (docs.oaax.org, one page per chip); the probes follow the AI Manager
-plugin's `accl_manager`. Which builds exist comes from the packaged index, so a new variant there is considered
+The requirements are the ones of the OAAX docs (docs.oaax.org, one page per chip); the probes read what the drivers and
+vendor tools report. Which builds exist comes from the packaged index, so a new variant there is considered
 without a code change. Nothing is installed, loaded or changed: see `system.py` for what is read.
 """
 
@@ -131,7 +131,7 @@ class Host:
         self.pci = system.pci()
 
     def _ubuntu_version(self) -> Version:
-        """Ubuntu version this OS corresponds to (Debian 11/12/13 = Ubuntu 20.04/22.04/24.04, as the AI Manager does); () if neither."""
+        """Ubuntu version this OS corresponds to (Debian 11/12/13 = Ubuntu 20.04/22.04/24.04); () if neither."""
         info = self.s.os_release()
         version = parse_version(info.get("version_id", ""))
         if info.get("id") == "ubuntu":
@@ -254,7 +254,7 @@ def scan_intel(h: Host) -> Chip:
 # Driver needed per CUDA major (docs.oaax.org/NVIDIA, "NVIDIA driver").
 CUDA_MIN_DRIVER = {11: (450, 80), 12: (525, 60), 13: (580,)}
 # GPU architectures (compute capability x10) each CUDA major can run: (first sm, last sm, first CUDA, last CUDA; 0 = no end).
-# From NVIDIA's CUDA release notes, as in the AI Manager plugin. Newer than the table: assumed compatible.
+# From NVIDIA's CUDA release notes. Newer than the table: assumed compatible.
 SM_SUPPORT = ((35, 37, 11, 11), (50, 72, 11, 12), (75, 90, 11, 0), (100, 121, 12, 0))
 CUFFT_SONAME = {11: 10, 12: 11, 13: 12}  # libcufft's own major differs from the CUDA major
 DEFAULT_TRT = 10  # the Docker toolchain builds TensorRT 10 engines, and an engine only loads in the same TensorRT major

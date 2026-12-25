@@ -2,7 +2,7 @@
 
 All notable changes to oaax-manager. Versions follow [semver](https://semver.org/); the artifact index (`index.json`) is part of each release.
 
-## [Unreleased]
+## [0.2.0] - unreleased
 
 - **Python library** (`import oaax_manager`): `list_artifacts`, `resolve`, `download`, `fetch`, `scan`, `load_index`, the `Kind`, `Vendor`, `Format`, `OS`, `Arch` and `Variant` enums (the way to call it; strings are accepted too, and `Artifact` fields are enum members when the value is known), and the errors `OaaxError`, `ResolveError`, `FetchError`, `IndexLoadError`. Same words as the command line; functions return values and print nothing (`progress=` callback and the `oaax_manager` logger); importing it changes nothing in the host process. The CLI is a thin layer over it.
 - **Open index**: kinds, OS, architectures and formats come from `index.json`, not from the code, and an index with values this version does not know is still read (those entries stay plain strings). A newer index format asks for an upgrade. Toolchains carry a `format` (`docker-tar` | `wheel`), selected with `--format`, instead of the kind `wheel`.
@@ -10,14 +10,14 @@ All notable changes to oaax-manager. Versions follow [semver](https://semver.org
 - **Finding the arguments**: `fetch runtime|toolchain` without a vendor uses the accelerator found here (else the CPU); `list --summary` (one row per vendor); `scan` ends with how to convert a model; errors end with a `Next:` line; `--help` names the vendors and says to start with `scan`; `Report.usable_runtimes` and `Vendor.description` in the library.
 - Release policy: the index holds one version of each build (`tools/gen_index.py` replaces the older one; a test enforces it), so a release always fetches the same version.
 - README: library section, stability policy and exit codes.
-
-## [0.2.0] - 2026-10-30
-
 - `oaax-manager scan [VENDOR] [--json]`: which accelerators this machine has (CPU, Intel, NVIDIA incl. Jetson and DGX Spark, Hailo, DeepX; Linux and Windows) and whether an OAAX runtime can use them: driver, OS, glibc, libraries and versions are checked against the requirements of the OAAX docs, the first fix is named, and the `fetch` command is printed. Read-only: no root, nothing installed or loaded, tools run from an empty temporary directory.
 - `fetch runtime <vendor> --variant auto` fetches the build `scan` recommends (default behaviour is unchanged: `fetch` still never guesses between variants).
-- `fetch toolchain <vendor> --format wheel`: the Python conversion wheel of the NVIDIA TensorRT toolchain (`nvidia-trt`) is indexed and downloaded with a pinned sha256, under its published name (pip and uv refuse a renamed wheel), then `uv tool install <file>`. The index has 44 artifacts (+1 wheel); the other 43 are identical.
+- `fetch toolchain <vendor> --format wheel`: the Python conversion wheel of the NVIDIA TensorRT toolchain (`nvidia-trt`) is indexed and downloaded with a pinned sha256, under its published name (pip and uv refuse a renamed wheel), then `uv tool install <file>`.
 - `list` footer: `*` is said to mean "fits this OS and CPU", with the hint to choose with `--variant` when several are marked, instead of "runtime for this machine" (several CUDA, HailoRT or Ubuntu builds are starred together).
 - README: no release version in the status line or the install examples (`<version>` placeholders); a test keeps it that way.
+- Index: Intel 2.0.3 (runtime for Ubuntu and Windows, toolchain) and DEEPX 2.1.1 (DX-RT v3.5.0 runtimes for Ubuntu 20.04/22.04/24.04 on x86_64 and aarch64, Windows x86_64, and the toolchain). The index has 51 artifacts (44 runtimes, 6 toolchains, 1 wheel). A release holds one version of each build: Intel 2.0.3 replaces the Intel 2.0.0 runtimes and toolchain, and the DEEPX 2.1.1 toolchain replaces the 2.0.0 one (the DX-RT 3.3.2 runtimes stay); use oaax-manager 0.1.2 for the replaced ones.
+- `fetch runtime intel` and `fetch toolchain intel` now give 2.0.3.
+- DEEPX: the variant names the DX-RT version (`ubuntu22.04-dxrt3.3.2` is 2.0.0, `ubuntu22.04-dxrt3.5.0` is 2.1.1), so `--variant auto` still picks the build that matches the DX-RT installed on the machine. The DEEPX Windows runtime (`dxrt3.5.0`) is not detected by `scan`; use `--variant dxrt3.5.0`.
 
 ## [0.1.2] - 2026-10-30
 

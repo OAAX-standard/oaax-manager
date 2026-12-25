@@ -64,7 +64,8 @@ jobs:
           test "${GITHUB_REF_NAME}" = "v$version" || { echo "tag $GITHUB_REF_NAME != version $version"; exit 1; }
       - name: Smoke test the wheel in a clean venv (index.json inside, exit codes work)
         shell: bash
-        run: tools/smoke.sh uvx --isolated --from "$(ls dist/*.whl)" oaax-manager
+        # --no-cache: the restored uv cache holds an earlier wheel of the same name and version, which would be tested instead
+        run: tools/smoke.sh uvx --no-cache --isolated --from "$(ls dist/*.whl)" oaax-manager
       - name: Smoke test the pyz
         shell: bash
         run: tools/smoke.sh uv run --no-project python dist/oaax-manager.pyz

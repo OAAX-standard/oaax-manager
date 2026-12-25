@@ -137,6 +137,8 @@ def cmd_fetch(args: argparse.Namespace, index: list[Artifact]) -> int:
     if args.force and args.kind == Kind.RUNTIME:
         raise UserError("--force only applies to toolchains; delete the runtime directory to fetch it again")
     if not args.vendor:
+        if args.os or args.arch:  # detection describes this machine, not the one the build is for
+            raise UserError("name a vendor: without one, `fetch` picks for this machine, so it cannot be combined with --os/--arch")
         args.vendor, detected = detect_vendor(args.kind, index)
         args.variant = args.variant or detected
         log.info("no vendor given: using %s, the best match for this machine (see `oaax-manager scan`)", args.vendor)
