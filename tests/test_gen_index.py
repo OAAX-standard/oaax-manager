@@ -25,12 +25,12 @@ def find(catalog, **fields):
 
 def test_every_archive_and_the_conversion_wheel_are_classified(catalog, capsys):
     assert len(catalog) == 44
-    assert [i["kind"] for i in catalog].count("wheel") == 1
+    assert [i.get("format") for i in catalog].count("wheel") == 1
     assert capsys.readouterr().err == ""
 
 
 def test_the_wheel_pairs_with_its_toolchain(catalog):
-    wheel = find(catalog, kind="wheel")
+    wheel = find(catalog, kind="toolchain", format="wheel")
     assert (wheel["vendor"], wheel["version"], wheel["os"], wheel["arch"]) == ("nvidia-trt", "2.0.0", "any", "any")
     assert wheel["key"].endswith("/oaax_nvidia_tensorrt_conversion-2.0.0-py3-none-any.whl")
 
@@ -41,7 +41,7 @@ def test_a_wheel_whose_version_differs_from_its_folder_is_skipped():
 
 
 def test_identities_are_unique(catalog):
-    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"]) for i in catalog]
+    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"], i.get("format")) for i in catalog]
     assert len(ids) == len(set(ids))
 
 
@@ -61,8 +61,8 @@ def test_runtime_variants(catalog, fields, variant):
 
 
 def test_nvidia_toolchains_pair_with_their_runtimes(catalog):
-    assert find(catalog, kind="toolchain", vendor="nvidia-ort")["key"].endswith("oaax-nvidia-onnxruntime-toolchain.tar")
-    assert find(catalog, kind="toolchain", vendor="nvidia-trt")["key"].endswith("oaax-nvidia-tensorrt-toolchain.tar")
+    assert find(catalog, kind="toolchain", format="docker-tar", vendor="nvidia-ort")["key"].endswith("oaax-nvidia-onnxruntime-toolchain.tar")
+    assert find(catalog, kind="toolchain", format="docker-tar", vendor="nvidia-trt")["key"].endswith("oaax-nvidia-tensorrt-toolchain.tar")
 
 
 def test_sizes_come_from_the_listing(catalog):
@@ -80,3 +80,22 @@ def test_colliding_keys_abort():
            "2026-10-24 11:26 1 s3://oaax/runtimes/2.0.0/CPU/x86_64/Ubuntu/library-.tar.gz\n"
     with pytest.raises(SystemExit):
         gen_index.catalog_from_listing(text)
+
+
+def test_a_new_version_replaces_the_same_build_of_the_old_one():
+    """One version per build: the index is never a set of versions to choose from."""
+    mk = lambda v, **kw: {"kind": "runtime", "vendor": "intel", "version": v, "os": "linux", "arch": "x86_64", "variant": None, "key": f"{v}/{kw.get('k', 'a')}", **kw}  # noqa: E731
+    previous = [mk("2.0.0"), mk("2.0.0", k="b", vendor="cpu"), mk("2.0.0", k="d", vendor="deepx", variant="dxrt3.3.2")]
+    merged = gen_index.merge(previous, [mk("2.0.3"), mk("2.1.1", k="e", vendor="deepx", variant="dxrt3.5.0")], "2.0.3")
+    assert sorted((a["vendor"], a["version"], a.get("variant")) for a in merged) == [
+        ("cpu", "2.0.0", None), ("deepx", "2.0.0", "dxrt3.3.2"), ("deepx", "2.1.1", "dxrt3.5.0"), ("intel", "2.0.3", None)]
+
+
+def test_reindexing_an_old_version_does_not_downgrade_a_newer_build():
+    """#25 + the one-version policy: the default `--version 2.0.0` run must leave Intel 2.0.3 alone."""
+    mk = lambda v, **kw: {"kind": "runtime", "vendor": "intel", "version": v, "os": "linux", "arch": "x86_64", "variant": None, "key": v, **kw}  # noqa: E731
+    previous = [mk("2.0.3"), mk("2.0.0", vendor="cpu")]
+    fresh = gen_index.not_superseded([mk("2.0.0"), mk("2.0.0", vendor="cpu")], previous, "2.0.0")
+    assert [a["vendor"] for a in fresh] == ["cpu"]
+    merged = gen_index.merge(previous, fresh, "2.0.0")
+    assert sorted((a["vendor"], a["version"]) for a in merged) == [("cpu", "2.0.0"), ("intel", "2.0.3")]

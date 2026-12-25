@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import cli
+from oaax_manager import api, cli
 from oaax_manager.index import load_index
 
 
@@ -32,7 +32,8 @@ def bucket(server, make_index):
 
 
 def host(monkeypatch, os_="linux", arch="x86_64"):
-    monkeypatch.setattr(cli, "host_platform", lambda: (os_, arch))
+    for module in (api, cli):  # resolve() picks by it in api, `list` marks its `*` rows by it in cli
+        monkeypatch.setattr(module, "host_platform", lambda: (os_, arch))
 
 
 def test_list_marks_host_runtimes(bucket, monkeypatch, capsys):
@@ -54,7 +55,7 @@ def test_list_footer_says_a_star_only_means_the_build_fits(bucket, monkeypatch, 
 
 
 def test_list_filter_without_match_is_an_error(bucket, capsys):
-    assert run(bucket[1], "list", "--vendor", "nope") == 1
+    assert run(bucket[1], "list", "--vendor", "nope") == 2
     assert "no artifact matches" in capsys.readouterr().err
 
 
@@ -82,14 +83,14 @@ def test_sha_mismatch_fails_and_leaves_nothing(bucket, monkeypatch, tmp_path, ca
     root, index = bucket
     (root / "rt/library.tar.gz").write_bytes((root / "rt/library.tar.gz").read_bytes()[:-1] + b"X")
     out = tmp_path / "out"
-    assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 1
+    assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 4
     assert "mismatch" in capsys.readouterr().err
     assert not [p for p in out.rglob("*") if p.is_file() and not p.name.endswith(".lock")]
 
 
 def test_ambiguous_variant_is_not_guessed(bucket, monkeypatch, capsys):
     host(monkeypatch)
-    assert run(bucket[1], "fetch", "runtime", "nvidia") == 1
+    assert run(bucket[1], "fetch", "runtime", "nvidia") == 3
     assert "--variant (cuda11, cuda12)" in capsys.readouterr().err
 
 
@@ -101,7 +102,7 @@ def test_variant_selects(bucket, monkeypatch, tmp_path):
 
 def test_unsupported_platform_explains(bucket, monkeypatch, capsys):
     host(monkeypatch, "macos", "aarch64")
-    assert run(bucket[1], "fetch", "runtime", "cpu") == 1
+    assert run(bucket[1], "fetch", "runtime", "cpu") == 3
     err = capsys.readouterr().err
     assert "no cpu runtime for macos-aarch64" in err and "Available for cpu: linux-x86_64" in err and "--os/--arch" in err
 
@@ -110,7 +111,7 @@ def test_unwritable_output_says_what_to_check(bucket, tmp_path, monkeypatch, cap
     host(monkeypatch)
     blocker = tmp_path / "file"
     blocker.write_text("x")  # a file where the output directory should be
-    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(blocker / "sub")) == 1
+    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(blocker / "sub")) == 4
     assert "check that the output directory" in capsys.readouterr().err
 
 
@@ -120,7 +121,7 @@ def test_os_arch_override(bucket, monkeypatch, tmp_path):
 
 
 def test_unknown_vendor_lists_choices(bucket, capsys):
-    assert run(bucket[1], "fetch", "toolchain", "zzz") == 1
+    assert run(bucket[1], "fetch", "toolchain", "zzz") == 3
     assert "Available: cpu" in capsys.readouterr().err
 
 
@@ -144,13 +145,13 @@ def test_resume_continues_partial_download(bucket, tmp_path):
 
 
 def test_server_down_is_a_clean_error(bucket, monkeypatch, tmp_path, capsys):
-    from oaax_manager import download
+    from oaax_manager import _download as download
     monkeypatch.setattr(download.time, "sleep", lambda s: None)
     root, index_path = bucket
     cfg = json.loads(index_path.read_text())
     cfg["base_url"] = "http://127.0.0.1:1"
     index_path.write_text(json.dumps(cfg))
-    assert run(index_path, "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 1
+    assert run(index_path, "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 4
     assert "download failed" in capsys.readouterr().err
 
 
@@ -159,7 +160,7 @@ def with_wheel(bucket):
     root, _ = bucket
     (root / "tc/oaax_cpu_conversion-2.0.0-py3-none-any.whl").write_bytes(b"PK-wheel")
     entries = json.loads(bucket[1].read_text())
-    entries["artifacts"].append(entry(root, "tc/oaax_cpu_conversion-2.0.0-py3-none-any.whl", kind="wheel", os="any", arch="any"))
+    entries["artifacts"].append(entry(root, "tc/oaax_cpu_conversion-2.0.0-py3-none-any.whl", kind="toolchain", format="wheel", os="any", arch="any"))
     bucket[1].write_text(json.dumps(entries))
     return bucket[1]
 
@@ -167,46 +168,53 @@ def with_wheel(bucket):
 def test_fetch_wheel_keeps_its_published_name_and_hints_uv(with_wheel, tmp_path, capsys):
     """#14: pip and uv refuse a renamed wheel, so no `-<version>` is added; a second run only re-verifies."""
     out = tmp_path / "out"
-    assert run(with_wheel, "fetch", "wheel", "cpu", "-o", str(out)) == 0
+    assert run(with_wheel, "fetch", "toolchain", "cpu", "--format", "wheel", "-o", str(out)) == 0
     assert (out / "oaax_cpu_conversion-2.0.0-py3-none-any.whl").read_bytes() == b"PK-wheel"
     assert "uv tool install" in capsys.readouterr().out
-    assert run(with_wheel, "fetch", "wheel", "cpu", "-o", str(out)) == 0
+    assert run(with_wheel, "fetch", "toolchain", "cpu", "--format", "wheel", "-o", str(out)) == 0
     assert "already downloaded" in capsys.readouterr().out
 
 
 def test_wheel_is_listed_and_filterable(with_wheel, capsys):
-    assert run(with_wheel, "list", "--kind", "wheel") == 0
+    assert run(with_wheel, "list", "--kind", "toolchain") == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[1].startswith("wheel") and "runtime" not in lines[1]
-    assert not lines[1].rstrip().endswith("*")
+    assert any(l.startswith("toolchain") and "wheel" in l for l in lines[1:3]) and "runtime" not in lines[1]
+    assert not any(l.rstrip().endswith("*") for l in lines[1:3])
 
 
 def test_wheel_rejects_runtime_only_flags(with_wheel, capsys):
-    assert run(with_wheel, "fetch", "wheel", "cpu", "--os", "linux") == 1
+    assert run(with_wheel, "fetch", "toolchain", "cpu", "--format", "wheel", "--os", "linux") == 3
     assert "only apply to runtimes" in capsys.readouterr().err
 
 
 def test_vendor_without_a_wheel_points_to_what_it_has(bucket, capsys):
-    assert run(bucket[1], "fetch", "wheel", "cpu") == 1
-    assert "has a runtime and a toolchain" in capsys.readouterr().err
+    assert run(bucket[1], "fetch", "wheel", "cpu") == 3
+    assert "unknown kind 'wheel'" in capsys.readouterr().err
+
+
+def test_packaged_index_has_one_version_of_each_build():
+    """The release policy: a manager version always fetches the same version of a build; there is no set to choose from."""
+    index = load_index()
+    builds = [(a.kind, a.vendor, a.os, a.arch, a.variant, a.format) for a in index]
+    assert len(builds) == len(set(builds)), "two versions of one build: re-index with tools/gen_index.py (it replaces the old one)"
 
 
 def test_packaged_index_is_wellformed():
     index = load_index()
     assert index
-    keys = {(a.kind, a.vendor, a.version, a.os, a.arch, a.variant) for a in index}
+    keys = {(a.kind, a.vendor, a.version, a.os, a.arch, a.variant, a.format) for a in index}
     assert len(keys) == len(index)
     for a in index:
         assert len(a.sha256) == 64 and int(a.sha256, 16) >= 0
         assert a.size > 0 and a.url.startswith("https://")
-        assert a.kind in ("runtime", "toolchain", "wheel") and a.os in ("linux", "windows", "macos", "any")
+        assert a.kind in ("runtime", "toolchain") and a.os in ("linux", "windows", "macos", "any")
 
 
 def test_http_index_is_refused(bucket, tmp_path, capsys):
     cfg = json.loads(bucket[1].read_text())
     cfg["base_url"] = "http://example.com/oaax"
     bucket[1].write_text(json.dumps(cfg))
-    assert run(bucket[1], "list") == 1
+    assert run(bucket[1], "list") == 5
     assert "must be https" in capsys.readouterr().err
 
 
@@ -216,16 +224,16 @@ def test_not_enough_disk_space_fails_before_downloading(bucket, monkeypatch, tmp
     host(monkeypatch)
     usage = collections.namedtuple("usage", "total used free")
     monkeypatch.setattr(shutil, "disk_usage", lambda p: usage(10, 10, 1))
-    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(tmp_path / "o")) == 1
+    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(tmp_path / "o")) == 4
     assert "not enough disk space" in capsys.readouterr().err
     assert not [p for p in (tmp_path / "o").iterdir() if not p.name.endswith(".lock")]
 
 
 def test_transient_failure_is_retried_and_resumed(bucket, monkeypatch, tmp_path):
     import urllib.request
-    from oaax_manager import download
+    from oaax_manager import _download as download
     monkeypatch.setattr(download.time, "sleep", lambda s: None)
-    real, calls = urllib.request.urlopen, []
+    real, calls = download._urlopen, []
 
     def flaky(request, timeout=None):
         calls.append(1)
@@ -233,7 +241,7 @@ def test_transient_failure_is_retried_and_resumed(bucket, monkeypatch, tmp_path)
             raise OSError("connection reset")
         return real(request, timeout=timeout)
 
-    monkeypatch.setattr(download.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(download, "_urlopen", flaky)
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 0
     assert len(calls) == 2
 
@@ -251,7 +259,7 @@ def test_zipapp_runs_with_its_packaged_index_and_keeps_exit_codes(tmp_path):
     ok = subprocess.run([sys.executable, str(pyz), "list"], capture_output=True, text=True, cwd=tmp_path)
     assert ok.returncode == 0 and "runtime" in ok.stdout, ok.stderr
     bad = subprocess.run([sys.executable, str(pyz), "fetch", "runtime", "nosuch"], capture_output=True, text=True, cwd=tmp_path)
-    assert bad.returncode == 1 and "error:" in bad.stderr
+    assert bad.returncode == 3 and "error:" in bad.stderr
 
 
 def test_pyz_bytes_do_not_depend_on_time_zone_mtimes_or_umask(tmp_path, monkeypatch):
@@ -308,7 +316,7 @@ def index_for(tmp_path, url, size, sha="0" * 64, **fields):
 
 
 def test_endless_body_is_cut_at_the_indexed_size(tmp_path, monkeypatch, capsys):
-    from oaax_manager import download
+    from oaax_manager import _download as download
     monkeypatch.setattr(download.time, "sleep", lambda s: None)
     sent = []
 
@@ -323,7 +331,7 @@ def test_endless_body_is_cut_at_the_indexed_size(tmp_path, monkeypatch, capsys):
         code = run(index_for(tmp_path, f"http://127.0.0.1:{httpd.server_address[1]}", 115), "fetch", "toolchain", "cpu", "-o", str(out))
     finally:
         httpd.shutdown()
-    assert code == 1 and "more data than the indexed size" in capsys.readouterr().err
+    assert code == 4 and "more data than the indexed size" in capsys.readouterr().err
     assert not [p for p in out.glob("*") if not p.name.endswith(".lock")], "no .part or file may stay"
     assert len(sent) < 100  # and it was not retried or drained to the end
 
@@ -331,7 +339,7 @@ def test_endless_body_is_cut_at_the_indexed_size(tmp_path, monkeypatch, capsys):
 def test_slow_loris_server_is_cut_off_with_a_clear_error(tmp_path, monkeypatch, capsys):
     """One byte every 0.2 s never trips the 60 s socket timeout: the throughput guard must."""
     import time
-    from oaax_manager import download
+    from oaax_manager import _download as download
     real_sleep = time.sleep  # monkeypatching download.time.sleep patches the shared time module
     monkeypatch.setattr(download.time, "sleep", lambda s: None)
     monkeypatch.setattr(download, "SLOW_WINDOW", 1)  # 1 s window at >= 10 KB/s; the server gives ~5 B/s
@@ -350,7 +358,7 @@ def test_slow_loris_server_is_cut_off_with_a_clear_error(tmp_path, monkeypatch, 
     finally:
         httpd.shutdown()
     err = capsys.readouterr().err
-    assert code == 1 and "too slow" in err and "run the same command again to resume" in err
+    assert code == 4 and "too slow" in err and "run the same command again to resume" in err
     assert time.monotonic() - started < 15  # 3 attempts of ~1 s, not 100 x 0.2 s x retries
 
 
@@ -362,7 +370,7 @@ def test_announced_length_above_index_is_refused_before_writing(bucket, tmp_path
             a["size"] = 100  # the file served is 12000 bytes
     index_path.write_text(json.dumps(cfg))
     out = tmp_path / "o"
-    assert run(index_path, "fetch", "toolchain", "cpu", "-o", str(out)) == 1
+    assert run(index_path, "fetch", "toolchain", "cpu", "-o", str(out)) == 4
     assert "announces" in capsys.readouterr().err
     assert not [p for p in out.glob("*") if not p.name.endswith(".lock")]
 
@@ -377,14 +385,14 @@ GOOD = dict(kind="runtime", vendor="cpu", version="2.0.0", os="linux", arch="x86
     ("size", 0), ("size", -1), ("size", "12"), ("size", 1.5), ("size", True),
     ("sha256", "A" * 64), ("sha256", "abc"), ("sha256", None),
     ("vendor", "x/../../../../PWNED"), ("vendor", "a\\b"), ("vendor", "Cpu"), ("vendor", ""),
-    ("variant", "CON/x"), ("variant", ".."), ("version", "../2"), ("arch", "x/y"), ("os", "solaris"), ("kind", "firmware"),
+    ("variant", "CON/x"), ("variant", ".."), ("version", "../2"), ("arch", "x/y"), ("os", "Linux"), ("os", "a/b"), ("kind", "Firm/ware"), ("kind", ""), ("format", "a/b"),
     ("key", "/abs/library.tar.gz"), ("key", "a/../b.tar"), ("key", "rt/"), ("key", ""), ("key", "rt\\x.tar"),
     ("key", "http://evil/x.tar"), ("key", "rt/con.tar"), ("key", "rt/NUL.tar.gz"),
 ])
 def test_bad_index_entries_are_a_clean_error(tmp_path, capsys, field, value):
     path = tmp_path / "i.json"
     path.write_text(json.dumps({"schema": 1, "base_url": "https://example.com/b", "artifacts": [{**GOOD, field: value}]}))
-    assert run(path, "list") == 1
+    assert run(path, "list") == 5
     err = capsys.readouterr().err
     assert err.startswith("error: cannot read the artifact index") and "Traceback" not in err
 
@@ -393,7 +401,7 @@ def test_bad_index_entries_are_a_clean_error(tmp_path, capsys, field, value):
 def test_garbled_index_files_do_not_traceback(tmp_path, capsys, bad):
     path = tmp_path / "i.json"
     path.write_text(bad)
-    assert run(path, "list") == 1
+    assert run(path, "list") == 5
     assert "Traceback" not in capsys.readouterr().err
 
 
@@ -401,5 +409,14 @@ def test_vendor_in_the_index_cannot_choose_the_output_directory(tmp_path, capsys
     path = tmp_path / "i.json"
     path.write_text(json.dumps({"schema": 1, "base_url": "https://example.com/b",
                                 "artifacts": [{**GOOD, "vendor": "x/../../../../PWNED"}]}))
-    assert run(path, "fetch", "runtime", "x/../../../../PWNED", "-o", str(tmp_path / "work/out")) == 1
+    assert run(path, "fetch", "runtime", "x/../../../../PWNED", "-o", str(tmp_path / "work/out")) == 5
     assert not list(tmp_path.rglob("PWNED*"))
+
+
+@pytest.mark.parametrize("flags", [("--os", "windows"), ("--arch", "aarch64")])
+def test_fetch_for_another_platform_needs_a_vendor(bucket, monkeypatch, tmp_path, capsys, flags):
+    """Without a vendor, `fetch` picks from a scan of this machine: its accelerator and variant say nothing about another one."""
+    monkeypatch.setattr(cli, "scan", lambda **kw: pytest.fail("must not scan"))
+    assert run(bucket[1], "fetch", "runtime", *flags, "-o", str(tmp_path / "out")) == 2
+    assert "name a vendor" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()

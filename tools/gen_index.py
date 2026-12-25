@@ -25,7 +25,7 @@ from pathlib import Path
 
 BASE_URL = "https://nbg1.your-objectstorage.com/oaax"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from oaax_manager.index import validate_entry  # noqa: E402  (the loader's own rules: never write what it would reject)
+from oaax_manager.index import validate_entry, version_key  # noqa: E402  (the loader's own rules: never write what it would reject)
 
 INDEX = Path(__file__).resolve().parent.parent / "src" / "oaax_manager" / "index.json"
 PARTIAL = INDEX.with_name("index.partial.json")  # finished entries of an interrupted run (git-ignored)
@@ -59,11 +59,11 @@ def classify(key: str, size: int) -> dict | None:
     if m := TOOLCHAIN_KEY.match(key):
         vendor = VENDOR_ALIASES.get(m["name"], m["name"])
         return dict(kind="toolchain", vendor=vendor, version=m["version"], os="any", arch="any", variant=None,
-                    key=key, size=size)
+                    format="docker-tar", key=key, size=size)
     if m := WHEEL_KEY.match(key):
         vendor = VENDOR_ALIASES.get(m["name"].replace("_", "-"), m["name"].replace("_", "-"))
-        return dict(kind="wheel", vendor=vendor, version=m["version"], os="any", arch="any", variant=None,
-                    key=key, size=size)
+        return dict(kind="toolchain", vendor=vendor, version=m["version"], os="any", arch="any", variant=None,
+                    format="wheel", key=key, size=size)
     return None
 
 
@@ -96,9 +96,9 @@ def catalog_from_listing(text: str) -> list[dict]:
         (items if item else skipped).append(item or key)
     for key in skipped:
         print(f"skipped (not a runtime/toolchain/wheel): {key}", file=sys.stderr)
-    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"]) for i in items]
+    ids = [(i["kind"], i["vendor"], i["version"], i["os"], i["arch"], i["variant"], i.get("format")) for i in items]
     if len(ids) != len(set(ids)):
-        raise SystemExit("two bucket keys map to the same (kind, vendor, version, os, arch, variant): fix classify()")
+        raise SystemExit("two bucket keys map to the same (kind, vendor, version, os, arch, variant, format): fix classify()")
     return sorted(items, key=lambda i: i["key"])
 
 
@@ -145,6 +145,23 @@ def build_entry(item: dict, old: dict[str, dict]) -> dict:
     return {**item, "size": size, "etag": etag, "sha256": sha256_of(item["key"], size, etag)}
 
 
+def build_id(a: dict) -> tuple:
+    """A build is everything but its version: the index holds exactly one version of each build."""
+    return (a["kind"], a["vendor"], a["os"], a["arch"], a.get("variant"), a.get("format"))
+
+
+def not_superseded(items: list[dict], previous: list[dict], version: str) -> list[dict]:
+    """Drop the builds of `version` that the index already holds in a newer version: re-indexing 2.0.0 must not downgrade 2.0.3."""
+    newer = {build_id(a) for a in previous if version_key(a["version"]) > version_key(version)}
+    return [i for i in items if build_id(i) not in newer]
+
+
+def merge(previous: list[dict], fresh: list[dict], version: str) -> list[dict]:
+    """Re-index `version`; a fresh entry replaces the same build of any other version (one version per build, never a set)."""
+    replaced = {build_id(a) for a in fresh}
+    return [a for a in previous if a["version"] != version and build_id(a) not in replaced] + fresh
+
+
 def differences(before: list[dict], after: list[dict]) -> list[str]:
     """What a regeneration would change. Whole entries are compared (vendor id, platform, variant, size, sha256), only the etag is ignored."""
     old, new = {a["key"]: a for a in before}, {a["key"]: a for a in after}
@@ -160,7 +177,7 @@ def differences(before: list[dict], after: list[dict]) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", default="2.0.0", help="OAAX version to (re)index; other versions stay as they are")
+    parser.add_argument("--version", default="2.0.0", help="OAAX version to (re)index; it replaces the same builds of older versions (one version per build)")
     parser.add_argument("--listing", action="append", type=Path, help="saved `s3cmd ls --recursive` output instead of calling s3cmd")
     parser.add_argument("--check", action="store_true", help="only report differences, do not write")
     args = parser.parse_args()
@@ -171,6 +188,7 @@ def main() -> int:
         raise SystemExit(f"no runtime/toolchain found for version {args.version}")
 
     previous = json.loads(INDEX.read_text())["artifacts"] if INDEX.exists() else []
+    catalog = not_superseded(catalog, previous, args.version)
     old = {a["key"]: a for a in previous}
     if PARTIAL.exists():
         old.update({a["key"]: a for a in json.loads(PARTIAL.read_text())["artifacts"]})
@@ -193,7 +211,7 @@ def main() -> int:
         print("index differs from the bucket:\n  " + "\n  ".join(problems), file=sys.stderr)
     if args.check:
         return 1 if problems else 0
-    artifacts = [a for a in previous if a["version"] != args.version] + fresh
+    artifacts = merge(previous, fresh, args.version)
     data = {"schema": 1, "base_url": BASE_URL, "artifacts": artifacts}
     INDEX.write_text(json.dumps(data, indent=2) + "\n")
     PARTIAL.unlink(missing_ok=True)

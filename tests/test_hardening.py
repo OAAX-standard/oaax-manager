@@ -14,8 +14,8 @@ import threading
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import cli, download
-from oaax_manager.download import FetchError, fetch_lock, safe_extract
+from oaax_manager import api, cli, _download as download
+from oaax_manager._download import FetchError, fetch_lock, safe_extract
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 import gen_index  # noqa: E402
@@ -42,7 +42,7 @@ def bucket(server, make_index):
 
 @pytest.fixture(autouse=True)
 def linux_host(monkeypatch):
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     monkeypatch.setattr(download.time, "sleep", lambda s: None)
 
 
@@ -51,7 +51,7 @@ def linux_host(monkeypatch):
 def test_output_path_is_a_file(bucket, tmp_path, capsys, kind, vendor):
     target = tmp_path / "afile"
     target.write_text("x")
-    assert run(bucket[1], "fetch", kind, vendor, "-o", str(target)) == 1
+    assert run(bucket[1], "fetch", kind, vendor, "-o", str(target)) == 4
     err = capsys.readouterr().err
     assert err.startswith("error:") or "\nerror:" in err
     assert "Traceback" not in err
@@ -64,7 +64,7 @@ def test_unwritable_output_parent(bucket, tmp_path, capsys):
     ro.mkdir()
     ro.chmod(0o500)
     try:
-        assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(ro / "sub")) == 1
+        assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(ro / "sub")) == 4
     finally:
         ro.chmod(0o700)
     assert "Traceback" not in capsys.readouterr().err
@@ -72,7 +72,7 @@ def test_unwritable_output_parent(bucket, tmp_path, capsys):
 
 def test_toolchain_destination_is_a_directory(bucket, tmp_path, capsys):
     (tmp_path / "o" / "tool-2.0.0.tar").mkdir(parents=True)
-    assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 1
+    assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 4
     assert "is a directory" in capsys.readouterr().err
 
 
@@ -80,7 +80,7 @@ def test_toolchain_destination_is_a_directory(bucket, tmp_path, capsys):
 def test_concurrent_fetch_is_refused(bucket, tmp_path, capsys):
     out = tmp_path / "o"
     with fetch_lock(out / "tool-2.0.0.tar"):
-        assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 1
+        assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 4
         assert "another oaax-manager is already fetching" in capsys.readouterr().err
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 0
 
@@ -105,7 +105,7 @@ def test_failed_extraction_removes_the_verified_archive(server, make_index, tmp_
     index = make_index([entry(root, "rt/library.tar.gz")])
     out = tmp_path / "o"
     for _ in range(2):
-        assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 1
+        assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 4
         assert not [p for p in out.iterdir() if not p.name.endswith(".lock")]
 
 
@@ -135,7 +135,7 @@ def test_real_mismatch_is_still_reported_as_upstream_change(bucket, tmp_path, ca
     root, index = bucket
     (root / "tc/tool.tar").write_bytes(b"changed" * 1714)  # 11998 bytes
     (root / "tc/tool.tar").write_bytes((root / "tc/tool.tar").read_bytes() + b"zz")
-    assert run(index, "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 1
+    assert run(index, "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 4
     assert "changed upstream" in capsys.readouterr().err
 
 
@@ -161,10 +161,10 @@ def test_existing_target_needs_the_completion_marker(bucket, tmp_path, capsys):
     name = "runtime-cpu-2.0.0-linux-x86_64"
     out.mkdir()
     (out / name).write_text("a plain file")
-    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 1
+    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 4
     (out / name).unlink()
     (out / name).mkdir()
-    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 1  # empty dir
+    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 4  # empty dir
     assert "delete it and run again" in capsys.readouterr().err
 
 
@@ -176,7 +176,7 @@ def test_marker_of_another_build_is_refused_marker_of_this_build_is_accepted(buc
     assert "already fetched" in capsys.readouterr().out
     marker = out / "runtime-cpu-2.0.0-linux-x86_64" / ".oaax-manager.json"
     marker.write_text(json.dumps({"archive_sha256": "0" * 64}))
-    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 1
+    assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 4
 
 
 # F11: platform first, then newest version; versions are plain numbers
@@ -199,7 +199,7 @@ def test_non_numeric_versions_are_rejected(tmp_path, capsys, version):
     entry_ = dict(kind="toolchain", vendor="cpu", version=version, os="any", arch="any", variant=None,
                   key="tc/x.tar", size=1, sha256="a" * 64)
     path.write_text(json.dumps({"schema": 1, "base_url": "https://example.com", "artifacts": [entry_]}))
-    assert run(path, "list") == 1
+    assert run(path, "list") == 5
     assert "Traceback" not in capsys.readouterr().err
 
 
@@ -364,8 +364,8 @@ def test_permanent_errors_are_not_retried(bucket, tmp_path, monkeypatch, capsys)
     ]
     for exc, text in cases:
         calls.clear()
-        monkeypatch.setattr(download.urllib.request, "urlopen", fail(exc))
-        assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 1
+        monkeypatch.setattr(download, "_urlopen", fail(exc))
+        assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 4
         err = capsys.readouterr().err
         assert text in err and "resume" not in err and len(calls) == 1, (text, err, calls)
 
@@ -373,7 +373,7 @@ def test_permanent_errors_are_not_retried(bucket, tmp_path, monkeypatch, capsys)
 def test_a_5xx_is_retried(bucket, tmp_path, monkeypatch):
     import urllib.error
     calls = []
-    real = download.urllib.request.urlopen
+    real = download._urlopen
 
     def flaky(request, timeout=None):
         calls.append(1)
@@ -381,15 +381,15 @@ def test_a_5xx_is_retried(bucket, tmp_path, monkeypatch):
             raise urllib.error.HTTPError("u", 503, "Unavailable", {}, None)
         return real(request, timeout=timeout)
 
-    monkeypatch.setattr(download.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(download, "_urlopen", flaky)
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(tmp_path / "o")) == 0
     assert len(calls) == 2
 
 
 def test_options_that_do_not_apply_are_errors_not_ignored(bucket, capsys):
-    assert run(bucket[1], "fetch", "toolchain", "cpu", "--os", "windows") == 1
+    assert run(bucket[1], "fetch", "toolchain", "cpu", "--os", "windows") == 3
     assert "only apply to runtimes" in capsys.readouterr().err
-    assert run(bucket[1], "fetch", "runtime", "cpu", "--force") == 1
+    assert run(bucket[1], "fetch", "runtime", "cpu", "--force") == 2
     assert "only applies to toolchains" in capsys.readouterr().err
 
 
@@ -457,13 +457,13 @@ def test_host_platform_spellings(monkeypatch, system, machine, expected):
     ("file:///etc/passwd", False),
 ])
 def test_base_url_rules(tmp_path, base, ok):
-    from oaax_manager.index import IndexError_, load_index
+    from oaax_manager.index import IndexLoadError, load_index
     path = tmp_path / "i.json"
     path.write_text(json.dumps({"schema": 1, "base_url": base, "artifacts": []}))
     if ok:
         assert load_index(path) == []
     else:
-        with pytest.raises(IndexError_):
+        with pytest.raises(IndexLoadError):
             load_index(path)
 
 
@@ -532,7 +532,7 @@ def test_a_damaged_runtime_directory_is_never_reported_as_verified(fetched, caps
         lib.unlink()
         lib.mkdir()
     capsys.readouterr()
-    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 1
+    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 4
     captured = capsys.readouterr()
     assert "already fetched" not in captured.out and "delete" in captured.err and "run again" in captured.err
 
@@ -542,7 +542,7 @@ def test_a_marker_without_the_file_list_is_not_trusted(fetched, capsys):
     marker = dest / ".oaax-manager.json"
     sha = json.loads(marker.read_text())["archive_sha256"]
     marker.write_text(json.dumps({"archive_sha256": sha}))  # what an earlier version wrote
-    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 1
+    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 4
     assert "was not completed by this oaax-manager" in capsys.readouterr().err
 
 
@@ -553,7 +553,7 @@ def test_a_symlinked_part_is_not_resumed_into(bucket, tmp_path, monkeypatch):
     out = tmp_path / "o"
     out.mkdir()
     (out / "tool-2.0.0.tar.part").symlink_to(victim)
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 0
     assert victim.read_text() == "PRECIOUS\n"
     assert (out / "tool-2.0.0.tar").read_bytes() == b"docker-image" * 1000
@@ -585,7 +585,7 @@ def test_a_planted_extracting_entry_is_replaced_not_followed(bucket, tmp_path, m
         target.symlink_to(elsewhere)
     else:
         target.write_text("junk")
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 0
     assert list(elsewhere.iterdir()) == []
     assert (out / "runtime-cpu-2.0.0-linux-x86_64" / "libRuntimeLibrary.so").read_bytes() == b"so"
@@ -732,8 +732,8 @@ def _two_version_index(server, make_index, tmp_path, variants_new, variants_old)
 def test_a_variant_error_lists_the_real_variants_for_the_platform(server, make_index, tmp_path, monkeypatch, capsys):
     """A12a: the README's `--variant cuda12` example on another platform said only "no runtime with variant"."""
     index = _two_version_index(server, make_index, tmp_path, ["hailort4.18.0", "hailort4.19.0"], ["hailort4.17.0"])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
-    assert run(index, "fetch", "runtime", "hailo", "--variant", "cuda99") == 1
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
+    assert run(index, "fetch", "runtime", "hailo", "--variant", "cuda99") == 3
     err = capsys.readouterr().err
     assert "variant 'cuda99' for linux-x86_64" in err and "hailort4.17.0, hailort4.18.0, hailort4.19.0" in err and "--os/--arch" in err
 
@@ -741,7 +741,7 @@ def test_a_variant_error_lists_the_real_variants_for_the_platform(server, make_i
 def test_the_variant_is_filtered_before_the_newest_version_is_picked(server, make_index, tmp_path, monkeypatch, capsys):
     """A12b: hailort4.17.0 exists only in 2.0.0; the newest version (2.1.0) lacks it, which used to read "no such variant"."""
     index = _two_version_index(server, make_index, tmp_path, ["hailort4.18.0", "hailort4.19.0"], ["hailort4.17.0", "hailort4.18.0"])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
     assert run(index, "fetch", "runtime", "hailo", "--variant", "hailort4.17.0", "-o", str(out)) == 0
     assert (out / "runtime-hailo-2.0.0-linux-x86_64-hailort4.17.0" / "libRuntimeLibrary.so").exists()
@@ -754,7 +754,7 @@ def test_a_vendor_that_exists_only_as_the_other_kind_says_so(server, make_index,
     (root / "tc").mkdir()
     (root / "tc/t.tar").write_bytes(b"x" * 100)
     index = make_index([entry(root, "tc/t.tar", kind="toolchain", os="any", arch="any")])
-    assert run(index, "fetch", "runtime", "cpu") == 1
+    assert run(index, "fetch", "runtime", "cpu") == 3
     err = capsys.readouterr().err
     assert "oaax-manager fetch toolchain cpu" in err and "Available: \n" not in err and "Available: ," not in err
 
@@ -810,7 +810,7 @@ def test_a_forged_marker_without_files_is_not_trusted(fetched, capsys):
     marker = dest / ".oaax-manager.json"
     sha = json.loads(marker.read_text())["archive_sha256"]
     marker.write_text(json.dumps({"archive_sha256": sha, "files": {}, "links": {}}))
-    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 1
+    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 4
     assert "was not completed" in capsys.readouterr().err
 
 
@@ -819,7 +819,7 @@ def test_an_unreadable_extracted_file_says_which_one_and_what_to_do(fetched, cap
     index, dest = fetched
     (dest / "dep.so").chmod(0)
     try:
-        assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 1
+        assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 4
     finally:
         (dest / "dep.so").chmod(0o644)
     err = capsys.readouterr().err
@@ -970,7 +970,7 @@ def test_b6_changed_permissions_or_extra_files(fetched, capsys):
     assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 0
     assert "permissions" in capsys.readouterr().out
     (dest / "libRuntimeLibrary.so").chmod(0o4777)
-    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 1
+    assert run(index, "fetch", "runtime", "cpu", "-o", str(dest.parent)) == 4
     assert "other permissions" in capsys.readouterr().err
 
 
@@ -997,9 +997,9 @@ def test_b7_an_archive_without_a_regular_file_installs_nothing(server, make_inde
     (root / "rt").mkdir()
     _tar_with(root / "rt/empty.tar.gz", lambda t: (_add(t, "d", kind=tarfile.DIRTYPE), _add(t, "link", kind=tarfile.SYMTYPE, linkname="d")))
     index = make_index([entry(root, "rt/empty.tar.gz")])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
-    assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 1
+    assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 4
     assert "contains no file" in capsys.readouterr().err
     assert [p.name for p in out.iterdir() if not p.name.startswith(".")] == []
 
@@ -1009,7 +1009,7 @@ def test_b7_hard_links_are_counted_the_same_on_the_first_run_and_the_rerun(serve
     (root / "rt").mkdir()
     _tar_with(root / "rt/hl.tar.gz", lambda t: (_add(t, "libRuntimeLibrary.so", b"so"), _add(t, "copy.so", kind=tarfile.LNKTYPE, linkname="libRuntimeLibrary.so")))
     index = make_index([entry(root, "rt/hl.tar.gz")])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
     assert run(index, "fetch", "runtime", "cpu", "-o", str(out)) == 0
     first = capsys.readouterr().out
@@ -1051,10 +1051,10 @@ def test_b11_an_existing_toolchain_of_another_size_is_not_hashed_and_the_part_co
     out.mkdir()
     (out / "tool-2.0.0.tar").write_bytes(b"wrong size")
     (out / "tool-2.0.0.tar.part").write_bytes(b"x" * 5000)
-    monkeypatch.setattr(cli, "sha256_file", lambda p: pytest.fail("a file of another size was hashed"))
+    monkeypatch.setattr(api, "sha256_file", lambda p: pytest.fail("a file of another size was hashed"))
     needed = []
-    real = cli.check_disk_space
-    monkeypatch.setattr(cli, "check_disk_space", lambda d, n: (needed.append(n), real(d, n))[1])
+    real = api.check_disk_space
+    monkeypatch.setattr(api, "check_disk_space", lambda d, n: (needed.append(n), real(d, n))[1])
     assert run(bucket[1], "fetch", "toolchain", "cpu", "-o", str(out)) == 0
     assert needed == [12000 - 5000]
 
@@ -1068,8 +1068,8 @@ def test_b11_a_rerun_says_it_is_checking(fetched, capsys):
 
 def test_b12_an_unknown_version_lists_the_versions_that_exist(server, make_index, tmp_path, monkeypatch, capsys):
     index = _two_version_index(server, make_index, tmp_path, ["hailort4.18.0"], ["hailort4.18.0"])
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
-    assert run(index, "fetch", "runtime", "hailo", "--artifact-version", "2.0") == 1
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
+    assert run(index, "fetch", "runtime", "hailo", "--artifact-version", "2.2") == 3
     assert "Versions available for linux-x86_64: 2.0.0, 2.1.0" in capsys.readouterr().err
 
 
@@ -1129,7 +1129,7 @@ def test_a_read_only_output_directory_does_not_blame_a_link(tmp_path):
 # adversary final pass: E4 (Ctrl-C during extraction), E7 (piped output order), E8 (proxy hint)
 def test_ctrl_c_during_extraction_removes_the_temp_dir_and_keeps_the_verified_archive(bucket, tmp_path, monkeypatch, capsys):
     """E4: `<dest>.extracting` was left behind and the verified archive deleted, so a 1 GB runtime was downloaded again after every Ctrl-C."""
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     out = tmp_path / "o"
 
     def interrupted(*args, **kwargs):
@@ -1141,9 +1141,9 @@ def test_ctrl_c_during_extraction_removes_the_temp_dir_and_keeps_the_verified_ar
     archives = list(out.glob("runtime-*.tar.gz"))
     assert len(archives) == 1
     monkeypatch.undo()
-    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     monkeypatch.setattr(download, "download", lambda *a, **k: pytest.fail("the verified archive must be reused, not downloaded again"))
-    monkeypatch.setattr(cli, "download", download.download)
+    monkeypatch.setattr(api, "_download", download.download)
     capsys.readouterr()
     assert run(bucket[1], "fetch", "runtime", "cpu", "-o", str(out)) == 0
     assert "verified archive left by an earlier run" in capsys.readouterr().out

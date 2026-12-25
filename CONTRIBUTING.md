@@ -36,7 +36,7 @@ The artifact bucket does not allow public listing, so the package ships `src/oaa
 
 `src/oaax_manager/system.py` is the only code that touches the machine (files, `ldconfig`, vendor tools); `scan.py` holds the logic. Tests replace `System` with a fake (`tests/test_scan.py`), so a rule is tested with data, not hardware.
 
-- **Rules come from the docs**: the "Requirements" section of each chip's page in the [OAAX docs](https://github.com/OAAX-standard/OAAX/tree/main/docs). Change the docs and the rule together; quote the sentence in the test. The AI Manager plugin's detection (`accl_manager`) is the reference for *how* to probe, not for what is supported.
+- **Rules come from the docs**: the "Requirements" section of each chip's page in the [OAAX docs](https://github.com/OAAX-standard/OAAX/tree/main/docs). Change the docs and the rule together; quote the sentence in the test.
 - **Variants come from the index**: a new build there is considered without code, but its name must match what the scan understands (a test checks every indexed variant).
 - **A check is `ok`, `warn` (usable, with a caveat), `fail` or `skip`**. Unknown never passes: an unreadable driver version is a failure, not a guess.
 - **Test it on real machines before a release**: build `tools/build_pyz.py`, copy the `.pyz` to a Jetson, a Hailo host, a DeepX host, a Windows host, ... and compare `scan` with what `nvidia-smi`, `hailortcli -v` or `dxrt-cli -i` say. The first round of this found the CUDA 11 soname (`libcudart.so.11.0`), a log file written by `hailortcli`, and GPUs that WSL exposes without PCI.

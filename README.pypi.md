@@ -18,6 +18,8 @@ No uv? Take the single-file `oaax-manager.pyz` from the [GitHub releases](https:
 
 ## Use
 
+Start with `oaax-manager scan`: it checks this machine and prints the commands for it; `list --summary` shows every vendor.
+
 ```bash
 oaax-manager list                                           # everything available; * = built for this machine
 oaax-manager list --kind toolchain --vendor intel
@@ -28,12 +30,25 @@ oaax-manager fetch toolchain intel -o ./toolchains          # saves a .tar: then
 
 | Command | What it does |
 | ------- | ------------ |
-| `list [--kind K] [--vendor V]` | every runtime, toolchain and conversion wheel of the OAAX 2.0 artifact store |
+| `list [--kind K] [--vendor V] [--json]` | every runtime, toolchain and conversion wheel of the OAAX 2.0 artifact store |
 | `fetch runtime <vendor>` | picks this machine's OS and CPU, downloads, verifies and extracts |
 | `fetch toolchain <vendor>` | downloads the Docker image as a `.tar` (it never touches Docker itself) |
-| `scan [--vendor V] [--json]` | which accelerators (CPU, Intel, NVIDIA, Hailo, DeepX) this machine has, whether a runtime can use them, what to fix, and the `fetch` command to run; read-only |
+| `scan [VENDOR] [--json]` | which accelerators (CPU, Intel, NVIDIA, Hailo, DeepX) this machine has, whether a runtime can use them, what to fix, and the `fetch` command to run; read-only |
 | `fetch runtime <vendor> --variant auto` | fetches the build `scan` recommends for this machine |
-| `fetch wheel <vendor>` | downloads the Python conversion wheel (e.g. `nvidia-trt`, for machines without Docker GPU access); then `uv tool install <file>` |
+| `fetch toolchain <vendor> --format wheel` | downloads the Python conversion wheel (e.g. `nvidia-trt`, for machines without Docker GPU access); then `uv tool install <file>` |
+
+## Use it from Python
+
+```python
+import oaax_manager as oaax
+
+got = oaax.fetch(oaax.Kind.RUNTIME, oaax.Vendor.INTEL, "downloads")   # verified, silent (progress= and logging for progress)
+got.runtime_library                                  # path of libRuntimeLibrary.so / RuntimeLibrary.dll
+oaax.scan()                                          # the report of `oaax-manager scan`
+oaax.resolve("toolchain", "intel", format="docker-tar")   # which artifact would be fetched
+```
+
+Also `list_artifacts()`, `download()`, `load_index()`; The enums `Kind`, `Vendor`, `Format`, `OS`, `Arch` and `Variant` are the way to call it; plain strings work too. Errors derive from `OaaxError`. Public names: `oaax_manager.__all__`, under semantic versioning; the stability rules and exit codes are in the [GitHub README](https://github.com/OAAX-standard/oaax-manager#stability-0x).
 
 ## Why you can trust a fetch
 

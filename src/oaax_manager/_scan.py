@@ -1,7 +1,7 @@
 """`oaax-manager scan`: which accelerators this machine has, and whether an OAAX runtime can use them.
 
-The requirements are the ones of the OAAX docs (docs.oaax.org, one page per chip); the probes follow the AI Manager
-plugin's `accl_manager`. Which builds exist comes from the packaged index, so a new variant there is considered
+The requirements are the ones of the OAAX docs (docs.oaax.org, one page per chip); the probes read what the drivers and
+vendor tools report. Which builds exist comes from the packaged index, so a new variant there is considered
 without a code change. Nothing is installed, loaded or changed: see `system.py` for what is read.
 """
 
@@ -11,13 +11,14 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .errors import OaaxError
 from .system import NOT_FOUND, TIMED_OUT, System
 
 DOCS = "https://docs.oaax.org"
 Version = tuple  # (major, minor, ...) as ints
 
 
-class ScanError(Exception):
+class ScanError(OaaxError):
     """The machine cannot be scanned (an OS without any OAAX runtime)."""
 
 
@@ -36,6 +37,16 @@ class Runtime:
     usable: list = field(default_factory=list)
     rejected: dict = field(default_factory=dict)  # variant -> why not
     notes: dict = field(default_factory=dict)  # variant -> what to know when using it
+
+    @property
+    def ready(self) -> bool:
+        """A build of this runtime can be used on this machine."""
+        return bool(self.usable)
+
+    @property
+    def recommended(self) -> Optional[str]:
+        """The best usable variant; None when there is none, or when the runtime has no variants (check `ready` to tell)."""
+        return self.usable[0] if self.usable else None
 
 
 @dataclass
@@ -63,9 +74,26 @@ class Report:
     machine: str
     docker: bool
     chips: list
+    supported: bool = True  # False: this OS cannot be scanned (chips is empty); `reason` says why
+    reason: str = ""
+
+    @property
+    def runtimes(self) -> list:
+        """Every runtime of every chip, flat."""
+        return [r for c in self.chips for r in c.runtimes]
+
+    def to_dict(self) -> dict:
+        return to_dict(self)
+
+    @property
+    def usable_runtimes(self) -> list:
+        """The runtimes to fetch for this machine: the usable ones of the accelerators found here, the CPU runtime last.
+        Each has `.vendor` and `.recommended` (its variant), exactly what `fetch` takes. Empty when nothing is usable."""
+        usable = [r for c in self.chips if c.found for r in c.runtimes if r.ready]
+        return [r for r in usable if r.vendor != "cpu"] + [r for r in usable if r.vendor == "cpu"]
 
     def runtime(self, vendor: str) -> Optional[Runtime]:
-        return next((r for c in self.chips for r in c.runtimes if r.vendor == vendor), None)
+        return next((r for r in self.runtimes if r.vendor == vendor), None)
 
     def why_not(self, vendor: str) -> str:
         """The first reason the chip of this vendor cannot be used, for an error message."""
@@ -103,7 +131,7 @@ class Host:
         self.pci = system.pci()
 
     def _ubuntu_version(self) -> Version:
-        """Ubuntu version this OS corresponds to (Debian 11/12/13 = Ubuntu 20.04/22.04/24.04, as the AI Manager does); () if neither."""
+        """Ubuntu version this OS corresponds to (Debian 11/12/13 = Ubuntu 20.04/22.04/24.04); () if neither."""
         info = self.s.os_release()
         version = parse_version(info.get("version_id", ""))
         if info.get("id") == "ubuntu":
@@ -226,7 +254,7 @@ def scan_intel(h: Host) -> Chip:
 # Driver needed per CUDA major (docs.oaax.org/NVIDIA, "NVIDIA driver").
 CUDA_MIN_DRIVER = {11: (450, 80), 12: (525, 60), 13: (580,)}
 # GPU architectures (compute capability x10) each CUDA major can run: (first sm, last sm, first CUDA, last CUDA; 0 = no end).
-# From NVIDIA's CUDA release notes, as in the AI Manager plugin. Newer than the table: assumed compatible.
+# From NVIDIA's CUDA release notes. Newer than the table: assumed compatible.
 SM_SUPPORT = ((35, 37, 11, 11), (50, 72, 11, 12), (75, 90, 11, 0), (100, 121, 12, 0))
 CUFFT_SONAME = {11: 10, 12: 11, 13: 12}  # libcufft's own major differs from the CUDA major
 DEFAULT_TRT = 10  # the Docker toolchain builds TensorRT 10 engines, and an engine only loads in the same TensorRT major
@@ -433,7 +461,7 @@ def scan_hailo(h: Host) -> Chip:
     code, out = h.s.run(["hailortcli", "-v"])
     banner = re.search(r"HailoRT-CLI version (\d+\.\d+\.\d+)(?![\w.-])", out)  # not "4.20.0-rc1", not a number from a log line
     cli = parse_version(banner[1]) if code == 0 and banner else ()
-    known = sorted({parse_version(v[len("hailort"):]) for v in h.variants("hailo") if v})
+    known = sorted({parse_version(v[len("hailort"):]) for v in h.variants("hailo") if v and v.startswith("hailort")})
     identify = h.s.run(["hailortcli", "fw-control", "identify"], timeout=30)[1] if cli else ""
     kinds = {"HAILO8": "Hailo-8", "HAILO8L": "Hailo-8L"}
     names = [kinds.get(k, k) for k in re.findall(r"Device Architecture: (\w+)", identify)]
@@ -496,7 +524,7 @@ def scan_deepx(h: Host) -> Chip:
                                  "Install DX-RT (https://github.com/DEEPX-AI/dx_rt)."))
     else:
         version = parse_version(found[1])
-        known = sorted({parse_version(v.split("dxrt")[-1]) for v in h.variants("deepx") if v})
+        known = sorted({parse_version(v.split("dxrt")[-1]) for v in h.variants("deepx") if v and "-dxrt" in v})
         ok = version in known
         chip.checks.append(Check("DX-RT", "ok" if ok else "fail", found[1] if ok else f"{found[1]}, the runtime needs exactly {', '.join(map(fmt, known))}",
                                  "" if ok else f"Install DX-RT {fmt(known[-1])} and run `sudo ldconfig`."))
@@ -515,7 +543,8 @@ SCANNERS: tuple = (scan_cpu, scan_intel, scan_nvidia, scan_hailo, scan_deepx)
 
 def scan(system: System, index: list) -> Report:
     if system.os not in ("linux", "windows"):
-        raise ScanError(f"cannot scan {system.os}: OAAX 2.0 runtimes exist for Linux and Windows only")
+        return Report(system.os, False, [], supported=False,
+                      reason=f"cannot scan {system.os}: OAAX 2.0 runtimes exist for Linux and Windows only")
     h = Host(system, index)
     machine = f"{h.os_label} ({h.os}-{h.arch})" + (f", glibc {fmt(system.glibc())}" if system.glibc() and h.os == "linux" else "") \
         + (f", kernel {system.kernel}" if h.os == "linux" else "")
@@ -531,15 +560,19 @@ def scan_chip(h: Host, scanner: Callable) -> Chip:
 
 
 def to_dict(report: Report) -> dict:
+    """The `scan --json` document. Readers must ignore keys they do not know; `schema` changes only for an incompatible rewrite.
+    "No variant" is null everywhere (as in index.json)."""
+    from . import __version__
+
     return {
-        "machine": report.machine,
-        "docker": report.docker,
+        "schema": 1, "tool": __version__,
+        "machine": report.machine, "docker": report.docker, "supported": report.supported, "reason": report.reason,
         "chips": [{
-            "name": c.name, "status": c.status, "hardware": c.hardware, "docs": c.docs,
+            "id": c.name.lower(), "name": c.name, "status": c.status, "hardware": c.hardware, "docs": c.docs,
             "checks": [vars(k) for k in c.checks],
-            "runtimes": [{"vendor": r.vendor, "ready": bool(r.usable), "usable": [v or "" for v in r.usable],  # "" = a runtime without variants
-                          "recommended": (r.usable[0] or "") if r.usable else None,
-                          "rejected": {k or "": v for k, v in r.rejected.items()}, "notes": {k or "": v for k, v in r.notes.items()}}
+            "runtimes": [{"vendor": r.vendor, "ready": r.ready, "usable": list(r.usable), "recommended": r.recommended,
+                          "rejected": [{"variant": k, "reason": v} for k, v in r.rejected.items()],
+                          "notes": [{"variant": k, "note": v} for k, v in r.notes.items()]}
                          for r in c.runtimes],
         } for c in report.chips],
     }
