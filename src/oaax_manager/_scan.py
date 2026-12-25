@@ -2,7 +2,7 @@
 
 The requirements are the ones of the OAAX docs (docs.oaax.org, one page per chip); the probes read what the drivers and
 vendor tools report. Which builds exist comes from the packaged index, so a new variant there is considered
-without a code change. Nothing is installed, loaded or changed: see `system.py` for what is read.
+without a code change. Nothing is installed, loaded or changed: see `_system.py` for what is read.
 """
 
 from __future__ import annotations

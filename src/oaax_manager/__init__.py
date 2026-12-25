@@ -1,6 +1,6 @@
 """oaax-manager: list and fetch OAAX runtimes and toolchains, as a command line and as a Python library.
 
-The public API is exactly the names in `__all__` (see `api.py` and the README); it follows semantic versioning.
+The public API is exactly the names in `__all__` (see `_api.py` and the README); it follows semantic versioning.
 """
 
 __version__ = "0.2.0"

@@ -1,4 +1,4 @@
-"""Command line: `oaax-manager list`, `scan` and `fetch`. A thin layer over the public API in `api.py`: it parses arguments,
+"""Command line: `oaax-manager list`, `scan` and `fetch`. A thin layer over the public API in `_api.py`: it parses arguments,
 prints, and turns errors into exit codes.
 
 Exit codes (stable): 0 done; 1 `scan VENDOR` says the runtime cannot be used here; 2 wrong command line; 3 no artifact (or several)
