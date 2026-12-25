@@ -16,18 +16,6 @@
     },
     {
       "kind": "toolchain",
-      "vendor": "deepx",
-      "version": "2.0.0",
-      "os": "any",
-      "arch": "any",
-      "variant": null,
-      "key": "conversion-toolchain/2.0.0/DEEPX/oaax-deepx-toolchain.tar",
-      "size": 6123229696,
-      "etag": "d061ceccb140aaab8fa066126c8444dc-390",
-      "sha256": "8412d15ccd8a6b736649acfb7624051a78a84b61b8e3ec02258704007cff7224"
-    },
-    {
-      "kind": "toolchain",
       "vendor": "hailo",
       "version": "2.0.0",
       "os": "any",
@@ -37,18 +25,6 @@
       "size": 1243357696,
       "etag": "6722ba69648e8583e701c6fa9615e10e-80",
       "sha256": "c96126ce0f7a5182125634413e2c7f51d0d458e35bb09586d7843d51901a0fbc"
-    },
-    {
-      "kind": "toolchain",
-      "vendor": "intel",
-      "version": "2.0.0",
-      "os": "any",
-      "arch": "any",
-      "variant": null,
-      "key": "conversion-toolchain/2.0.0/INTEL/oaax-intel-toolchain.tar",
-      "size": 1179220480,
-      "etag": "f557bef9a151f1b38680927d30b03389-75",
-      "sha256": "ccbf50a41e8b4d45645fb3cf58d2eda093a0b9bccf17d57bf50021b983510586"
     },
     {
       "kind": "toolchain",
@@ -289,30 +265,6 @@
       "size": 8314223,
       "etag": "79a8e46817a5f63f0f432d7cd34b09a8",
       "sha256": "df5195977d787af8e1f72fdf4584832eea186b9e77f918b82a35b92ff4292e5e"
-    },
-    {
-      "kind": "runtime",
-      "vendor": "intel",
-      "version": "2.0.0",
-      "os": "linux",
-      "arch": "x86_64",
-      "variant": null,
-      "key": "runtimes/2.0.0/INTEL/x86_64/Ubuntu/library.tar.gz",
-      "size": 90520761,
-      "etag": "dfd565b95d36e8a0e0a5d7d6b80f618b-6",
-      "sha256": "2ae18ea109ab2469d54ad21a3a2bca5473743e387e60e9df29d5086a60d06710"
-    },
-    {
-      "kind": "runtime",
-      "vendor": "intel",
-      "version": "2.0.0",
-      "os": "windows",
-      "arch": "x86_64",
-      "variant": null,
-      "key": "runtimes/2.0.0/INTEL/x86_64/Windows/library.tar.gz",
-      "size": 60534368,
-      "etag": "84b2a46195ce32c4532dd00e86b6c058-2",
-      "sha256": "10a40e226c44b1a239a2b8e570b103d53baf639ac963bd260eee016dc024219d"
     },
     {
       "kind": "runtime",
