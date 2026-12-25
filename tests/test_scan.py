@@ -372,6 +372,8 @@ def test_every_indexed_variant_is_understood_by_the_scan():
             assert scanmod.NVIDIA_VARIANT.match(a.variant), a.variant
         elif a.vendor == "hailo":
             assert a.variant.startswith("hailort"), a.variant
+        elif a.vendor == "deepx" and a.os == "windows":  # the scan does not check DeepX on Windows (no variant to recommend); `fetch --variant` works
+            assert a.variant.startswith("dxrt"), a.variant
         elif a.vendor == "deepx":
             assert a.variant.startswith("ubuntu") and "-dxrt" in a.variant, a.variant
         else:
@@ -470,3 +472,13 @@ def test_variant_auto_for_toolchains_is_refused(machine, capsys):
     machine()
     assert cli.main(["fetch", "toolchain", "cpu", "--variant", "auto"]) == 1
     assert "only applies to runtimes" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("variant,version", [("ubuntu22.04-dxrt3.3.2", "2.0.0"), ("ubuntu22.04-dxrt3.5.0", "2.1.1")])
+def test_deepx_variant_picks_the_version_that_has_it(monkeypatch, variant, version):
+    """DX-RT 3.3.2 and 3.5.0 hosts both resolve: the variant is applied before the newest-version pick."""
+    import argparse
+    from oaax_manager import cli
+    monkeypatch.setattr(cli, "host_platform", lambda: ("linux", "x86_64"))
+    args = argparse.Namespace(kind="runtime", vendor="deepx", os=None, arch=None, version=None, variant=variant)
+    assert cli.resolve(args, INDEX).version == version
