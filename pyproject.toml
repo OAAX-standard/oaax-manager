@@ -32,7 +32,7 @@ Changelog = "https://github.com/OAAX-standard/oaax-manager/blob/main/CHANGELOG.m
 dev = ["pytest", "pyyaml"]
 
 [project.scripts]
-oaax-manager = "oaax_manager.cli:main"
+oaax-manager = "oaax_manager._cli:main"
 
 [tool.setuptools.package-data]
 oaax_manager = ["index.json"]

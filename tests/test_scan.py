@@ -9,9 +9,9 @@ import sys
 import pytest
 
 from conftest import entry, make_tar
-from oaax_manager import api, cli, _scan as scanmod
-from oaax_manager.index import load_index
-from oaax_manager.system import NOT_FOUND, TIMED_OUT, PciDevice, System
+from oaax_manager import _api as api, _cli as cli, _scan as scanmod
+from oaax_manager._index import load_index
+from oaax_manager._system import NOT_FOUND, TIMED_OUT, PciDevice, System
 
 INDEX = load_index()
 
@@ -78,7 +78,15 @@ def chip(report, name):
 
 
 def usable(report, vendor):
-    return report.runtime(vendor).usable
+    return list(report.runtime(vendor).usable)
+
+
+def rejected(report, vendor):
+    return {r.variant: r.reason for r in report.runtime(vendor).rejected}
+
+
+def notes(report, vendor):
+    return {n.variant: n.note for n in report.runtime(vendor).notes}
 
 
 # ------------------------------------------------------------------ CPU, Intel
@@ -138,9 +146,9 @@ def test_healthy_gpu_recommends_the_newest_cuda_and_trt10():
 
 def test_old_driver_rejects_cuda13_with_the_documented_minimum():
     r = nv(libs=CUDA12 + CUDA13, cmds=gpu(driver="535.104.05", cuda="12.2"))
-    assert usable(r, "nvidia-ort") == ["cuda12"] and "580" in r.runtime("nvidia-ort").rejected["cuda13"]
+    assert usable(r, "nvidia-ort") == ["cuda12"] and "580" in rejected(r, "nvidia-ort")["cuda13"]
     assert usable(r, "nvidia-trt")[0].endswith("trt10-cuda12")
-    assert "cuDNN 8" in r.runtime("nvidia-ort").notes["cuda12"]
+    assert "cuDNN 8" in notes(r, "nvidia-ort")["cuda12"]
 
 
 def test_ort_needs_the_cuda_libraries_trt_bundles_them():
@@ -151,7 +159,7 @@ def test_ort_needs_the_cuda_libraries_trt_bundles_them():
 
 def test_ort_needs_libcufft(  ):  # A3
     r = nv(libs=("libcudart.so.13", "libcublas.so.13", "libcublasLt.so.13"))
-    assert usable(r, "nvidia-ort") == [] and "libcufft.so.12" in r.runtime("nvidia-ort").rejected["cuda13"]
+    assert usable(r, "nvidia-ort") == [] and "libcufft.so.12" in rejected(r, "nvidia-ort")["cuda13"]
 
 
 def test_cuda11_sonames_have_a_minor_suffix():  # found on a JetPack 5 board: libcudart.so.11.0
@@ -193,12 +201,12 @@ def test_gpu_architecture_limits():
     kepler = nv(libs=("libcudart.so.11.0", "libcublas.so.11", "libcublasLt.so.11", "libcufft.so.10"), cmds=gpu(cap="3.5", driver="470.82.01", cuda="11.4"))
     assert usable(kepler, "nvidia-ort") == ["cuda11"]
     pascal = nv(libs=CUDA13 + CUDA12, cmds=gpu(cap="6.1"))
-    assert usable(pascal, "nvidia-ort") == ["cuda12"] and "SM 6.1" in pascal.runtime("nvidia-ort").rejected["cuda13"]
+    assert usable(pascal, "nvidia-ort") == ["cuda12"] and "SM 6.1" in rejected(pascal, "nvidia-ort")["cuda13"]
 
 
 def test_trt_needs_turing_or_newer():  # A4
     r = nv(cmds=gpu(cap="6.1"))
-    assert usable(r, "nvidia-trt") == [] and "7.5" in next(iter(r.runtime("nvidia-trt").rejected.values()))
+    assert usable(r, "nvidia-trt") == [] and "7.5" in next(iter(rejected(r, "nvidia-trt").values()))
 
 
 def test_trt_builds_are_for_ubuntu_2204_or_newer():
@@ -222,7 +230,7 @@ def test_jetson_with_tensorrt_8_says_what_it_found():  # JetPack 6.0 on a real O
     libs = ("libcudart.so.12", "libcublas.so.12", "libcublasLt.so.12", "libcufft.so.11", "libnvinfer.so.8")
     r = scan(arch="aarch64", libs=BASE_LIBS + libs, files={"/etc/nv_tegra_release": "# R36"})
     assert usable(r, "nvidia-ort") == ["jetson-cuda12"] and usable(r, "nvidia-trt") == []
-    assert "TensorRT 8" in "".join(r.runtime("nvidia-trt").rejected.values())
+    assert "TensorRT 8" in "".join(rejected(r, "nvidia-trt").values())
 
 
 def test_jetpack_7_has_no_trt_build_and_jetpack_5_neither():  # A2
@@ -244,10 +252,10 @@ def test_windows_nvidia_uses_cuda_path_and_has_no_trt():
     env = {"CUDA_PATH_V12_4": r"C:\CUDA\v12.4", "PATH": r"C:\Windows;C:\CUDA\v12.4\bin"}
     r = scanmod.scan(Fake(os="windows", release=None, glibc=None, pci=[PciDevice("10de", "24b0", "")], cmds=gpu(driver="552.22", cuda="12.4"), env=env), INDEX)
     assert usable(r, "nvidia-ort") == ["cuda12"] and usable(r, "nvidia-trt") == []
-    assert "Windows" in "".join(r.runtime("nvidia-trt").rejected.values()) or "windows" in "".join(r.runtime("nvidia-trt").rejected.values())
+    assert "Windows" in "".join(rejected(r, "nvidia-trt").values()) or "windows" in "".join(rejected(r, "nvidia-trt").values())
     off_path = scanmod.scan(Fake(os="windows", release=None, glibc=None, pci=[PciDevice("10de", "24b0", "")], cmds=gpu(driver="552.22", cuda="12.4"),
                                  env={**env, "PATH": r"C:\Windows"}), INDEX)
-    assert usable(off_path, "nvidia-ort") == [] and "PATH" in off_path.runtime("nvidia-ort").rejected["cuda12"]
+    assert usable(off_path, "nvidia-ort") == [] and "PATH" in rejected(off_path, "nvidia-ort")["cuda12"]
 
 
 def test_windows_checks_avx2_and_does_not_invent_gpus():  # A6
@@ -346,7 +354,7 @@ def test_a_crashing_probe_fails_one_chip_not_the_scan(monkeypatch):
 
 def test_macos_is_refused_with_a_reason():
     r = scanmod.scan(Fake(os="macos"), INDEX)  # never raises: the library returns a report that says why
-    assert not r.supported and "Linux and Windows" in r.reason and r.chips == []
+    assert not r.supported and "Linux and Windows" in r.reason and r.chips == ()
 
 
 def test_json_says_readiness_explicitly():  # A9
@@ -421,7 +429,7 @@ def test_scan_vendor_exit_code_is_for_scripts(machine, capsys):
     assert run("nvidia-ort") == 0 and "fetch runtime nvidia-ort --variant cuda13" in capsys.readouterr().out
     machine()
     assert run("nvidia-ort") == 1 and run("cpu") == 0
-    assert run("nope") == 2 and "Available:" in capsys.readouterr().err
+    assert run("nope") == 3 and "Available:" in capsys.readouterr().err
 
 
 def test_scan_json_is_the_only_thing_on_stdout(machine, capsys):
@@ -477,6 +485,14 @@ def test_variant_auto_for_toolchains_is_refused(machine, capsys):
 @pytest.mark.parametrize("variant,version", [("ubuntu22.04-dxrt3.3.2", "2.0.0"), ("ubuntu22.04-dxrt3.5.0", "2.1.1")])
 def test_deepx_variant_picks_the_version_that_has_it(monkeypatch, variant, version):
     """DX-RT 3.3.2 and 3.5.0 hosts both resolve: the variant is applied before the newest-version pick."""
-    from oaax_manager import api
+    from oaax_manager import _api as api
     monkeypatch.setattr(api, "host_platform", lambda: ("linux", "x86_64"))
     assert api.resolve("runtime", "deepx", variant=variant, index=INDEX).version == version
+
+
+@pytest.mark.parametrize("dxrt", ["3.3.2", "3.5.0"])
+def test_deepx_scan_suggests_the_toolchain_of_the_installed_dxrt(dxrt):
+    machine = Fake(libs=BASE_LIBS, pci=[PciDevice("1ff4", "0000", "1200")], dirs={"/dev": ["dxrt0"]},
+                   files={"/sys/module/dxrt_driver": ""}, cmds={("dxrt-cli", "-i"): (0, f"DXRT v{dxrt}")})
+    report = scanmod.scan(machine, INDEX)
+    assert f"oaax-manager fetch toolchain deepx --variant dxrt{dxrt}" in cli.next_steps(report, INDEX)

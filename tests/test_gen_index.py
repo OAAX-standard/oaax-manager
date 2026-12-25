@@ -99,3 +99,10 @@ def test_reindexing_an_old_version_does_not_downgrade_a_newer_build():
     assert [a["vendor"] for a in fresh] == ["cpu"]
     merged = gen_index.merge(previous, fresh, "2.0.0")
     assert sorted((a["vendor"], a["version"]) for a in merged) == [("cpu", "2.0.0"), ("intel", "2.0.3")]
+
+
+def test_a_deepx_toolchain_takes_the_dxrt_version_of_its_runtimes():
+    items = gen_index.catalog_from_listing("".join(f"2026-01-01 00:00 1 s3://oaax/{key}\n" for key in (
+        "runtimes/2.0.0/DEEPX/x86_64/Ubuntu/22.04/library-dxrt-v3.3.2.tar.gz", "conversion-toolchain/2.0.0/DEEPX/oaax-deepx-toolchain.tar",
+        "runtimes/2.0.0/CPU/x86_64/Ubuntu/library.tar.gz", "conversion-toolchain/2.0.0/CPU/oaax-cpu-toolchain.tar")))
+    assert {i["vendor"]: i["variant"] for i in items if i["kind"] == "toolchain"} == {"deepx": "dxrt3.3.2", "cpu": None}

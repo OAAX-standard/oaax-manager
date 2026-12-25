@@ -57,6 +57,7 @@ NVIDIA  NOT USABLE  NVIDIA GPU (PCI 10de:24b0)
 ```
 
 - **`--variant auto`**: `oaax-manager fetch runtime nvidia-ort --variant auto` fetches the build the scan recommends and says which. Without it, `fetch` never guesses between variants. `auto` refuses, with the reason, when the runtime cannot be used here, and cannot be combined with `--os`/`--arch`.
+- **DEEPX toolchain**: a model loads only in a DX-RT at least as new as the compiler that made it, so there is one toolchain per DX-RT version and `fetch toolchain deepx` asks which: `--variant dxrt3.3.2` (2.0.0) or `--variant dxrt3.5.0` (2.1.1). `scan` prints the one that matches the DX-RT of this machine; converting elsewhere, pick the DX-RT of the machine that will run the model.
 - **Scripts**: `scan --json`; `scan V` exits 1 when `V` cannot be used here.
 - **Read-only**: it reads `/sys`, `/proc`, `/etc/os-release`, `ldconfig -p`, and runs `nvidia-smi`, `hailortcli`, `dxrt-cli` and `modinfo` with a timeout, from an empty temporary directory. It needs no root, installs nothing and never loads a vendor library.
 - **Rules** are the "Requirements" of each chip's page on [docs.oaax.org](https://docs.oaax.org). It tests what the docs list; a library installed where the loader does not look (`LD_LIBRARY_PATH` counts, other paths do not) shows as missing: choose `--variant` yourself then.
@@ -97,7 +98,8 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 
 - **Public**: the names in `oaax_manager.__all__`, the documented commands, flags and [exit codes](#exit-codes), the `--json` documents (each has `"schema"`), and the `index.json` format (has `"schema"`).
 - **Within a 0.N series** nothing public is renamed or removed and no default changes. A breaking change comes only in a new 0.N, is listed in the CHANGELOG, and the old spelling keeps working with a warning for one 0.N.
-- **These are additions, not breaks**: new versions, vendors, kinds, formats, OS and CPU values, variant ids, JSON keys, dataclass fields and keyword arguments. So ignore keys and values you do not know, never parse a variant id (copy it from `list`, or use `auto`), and never construct or unpack `Artifact`, `Fetched` or `Report`.
+- **Results are read-only**: `Report`, `Chip`, `Runtime`, `Check`, `Rejection`, `Note`, `Artifact` and `Fetched` are frozen; their collections are tuples. `Check.status` and `Chip.status` are strings that may gain values.
+- **These are additions, not breaks**: new versions, vendors, kinds, formats, OS and CPU values, variant ids, JSON keys, dataclass fields and keyword arguments. So ignore keys and values you do not know, never parse a variant id (copy it from `list`, or use `auto`), and never construct or unpack these results. Import from `oaax_manager` itself: its submodules (`_api`, `_index`, ...) are private.
 - **Not covered**: the human-readable output, error texts, the folder layout inside `-o` (use the paths you are given), and the order of entries. The minimum Python version may rise in a 0.N release.
 
 ## Exit codes
@@ -107,7 +109,7 @@ oaax.download(artifact, "downloads", progress=lambda done, total: ...)
 | 0 | done |
 | 1 | `scan VENDOR`: that runtime cannot be used on this machine |
 | 2 | wrong command line or request (also unsupported OS for `scan`) |
-| 3 | no artifact matches, or several do (the error says what to add) |
+| 3 | no artifact matches (including an unknown vendor or kind in `list`, `scan` or `fetch`), or several do (the error says what to add) |
 | 4 | download, verification or disk problem |
 | 5 | the index cannot be read, or needs a newer oaax-manager |
 | 130 | interrupted |

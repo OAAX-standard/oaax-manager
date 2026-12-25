@@ -2,7 +2,7 @@
 
 The requirements are the ones of the OAAX docs (docs.oaax.org, one page per chip); the probes read what the drivers and
 vendor tools report. Which builds exist comes from the packaged index, so a new variant there is considered
-without a code change. Nothing is installed, loaded or changed: see `system.py` for what is read.
+without a code change. Nothing is installed, loaded or changed: see `_system.py` for what is read.
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from .errors import OaaxError
-from .system import NOT_FOUND, TIMED_OUT, System
+from ._errors import OaaxError
+from ._system import NOT_FOUND, TIMED_OUT, System
 
 DOCS = "https://docs.oaax.org"
 Version = tuple  # (major, minor, ...) as ints
@@ -22,21 +22,38 @@ class ScanError(OaaxError):
     """The machine cannot be scanned (an OS without any OAAX runtime)."""
 
 
-@dataclass
+# The public results are frozen, with tuples and named records, so a field added later never breaks a reader.
+# The scanners fill the mutable drafts below and freeze them once.
+
+@dataclass(frozen=True)
 class Check:
     name: str
-    status: str  # ok | fail | warn | skip
+    status: str  # ok | fail | warn | skip (a later version may add values)
     detail: str = ""
     fix: str = ""
 
 
-@dataclass
+@dataclass(frozen=True)
+class Rejection:
+    """A build that cannot be used here, and why."""
+    variant: Optional[str]  # None: the runtime as a whole
+    reason: str
+
+
+@dataclass(frozen=True)
+class Note:
+    """What to know when using a usable build."""
+    variant: Optional[str]
+    note: str
+
+
+@dataclass(frozen=True)
 class Runtime:
     """One `fetch runtime <vendor>` target. `usable` is best first; None stands for 'no variant'."""
     vendor: str
-    usable: list = field(default_factory=list)
-    rejected: dict = field(default_factory=dict)  # variant -> why not
-    notes: dict = field(default_factory=dict)  # variant -> what to know when using it
+    usable: tuple[Optional[str], ...] = ()
+    rejected: tuple[Rejection, ...] = ()
+    notes: tuple[Note, ...] = ()
 
     @property
     def ready(self) -> bool:
@@ -49,48 +66,49 @@ class Runtime:
         return self.usable[0] if self.usable else None
 
 
-@dataclass
+@dataclass(frozen=True)
 class Chip:
     name: str
     found: bool = False
     hardware: str = ""
-    checks: list = field(default_factory=list)
-    runtimes: list = field(default_factory=list)
+    checks: tuple[Check, ...] = ()
+    runtimes: tuple[Runtime, ...] = ()
     docs: str = ""
 
     @property
     def status(self) -> str:
+        """absent | ready | unusable (a later version may add values)."""
         if not self.found:
             return "absent"
         return "ready" if any(r.usable for r in self.runtimes) else "unusable"
 
     @property
-    def problems(self) -> list:
-        return [c for c in self.checks if c.status == "fail"]
+    def problems(self) -> tuple[Check, ...]:
+        return tuple(c for c in self.checks if c.status == "fail")
 
 
-@dataclass
+@dataclass(frozen=True)
 class Report:
     machine: str
     docker: bool
-    chips: list
+    chips: tuple[Chip, ...]
     supported: bool = True  # False: this OS cannot be scanned (chips is empty); `reason` says why
     reason: str = ""
 
     @property
-    def runtimes(self) -> list:
+    def runtimes(self) -> tuple[Runtime, ...]:
         """Every runtime of every chip, flat."""
-        return [r for c in self.chips for r in c.runtimes]
+        return tuple(r for c in self.chips for r in c.runtimes)
 
     def to_dict(self) -> dict:
         return to_dict(self)
 
     @property
-    def usable_runtimes(self) -> list:
+    def usable_runtimes(self) -> tuple[Runtime, ...]:
         """The runtimes to fetch for this machine: the usable ones of the accelerators found here, the CPU runtime last.
         Each has `.vendor` and `.recommended` (its variant), exactly what `fetch` takes. Empty when nothing is usable."""
         usable = [r for c in self.chips if c.found for r in c.runtimes if r.ready]
-        return [r for r in usable if r.vendor != "cpu"] + [r for r in usable if r.vendor == "cpu"]
+        return tuple(sorted(usable, key=lambda r: r.vendor == "cpu"))  # stable: only moves the CPU to the end
 
     def runtime(self, vendor: str) -> Optional[Runtime]:
         return next((r for r in self.runtimes if r.vendor == vendor), None)
@@ -100,9 +118,37 @@ class Report:
         chip = next((c for c in self.chips if any(r.vendor == vendor for r in c.runtimes)), None)
         if chip is None or not chip.found:
             return "no such hardware found"
-        runtime = self.runtime(vendor)
-        reasons = [f"{c.name}: {c.detail}" for c in chip.problems] or list(runtime.rejected.values())
+        reasons = [f"{c.name}: {c.detail}" for c in chip.problems] or [r.reason for r in self.runtime(vendor).rejected]
         return "; ".join(reasons[:2]) or "no build fits this machine"
+
+
+@dataclass
+class RuntimeDraft:
+    vendor: str
+    usable: list = field(default_factory=list)
+    rejected: dict = field(default_factory=dict)  # variant -> why not
+    notes: dict = field(default_factory=dict)  # variant -> what to know when using it
+
+    def freeze(self) -> Runtime:
+        return Runtime(self.vendor, tuple(self.usable), tuple(Rejection(k, v) for k, v in self.rejected.items()),
+                       tuple(Note(k, v) for k, v in self.notes.items()))
+
+
+@dataclass
+class ChipDraft:
+    name: str
+    found: bool = False
+    hardware: str = ""
+    checks: list = field(default_factory=list)
+    runtimes: list = field(default_factory=list)
+    docs: str = ""
+
+    @property
+    def problems(self) -> list:
+        return [c for c in self.checks if c.status == "fail"]
+
+    def freeze(self) -> Chip:
+        return Chip(self.name, self.found, self.hardware, tuple(self.checks), tuple(r.freeze() for r in self.runtimes), self.docs)
 
 
 def parse_version(text: str) -> Version:
@@ -202,7 +248,7 @@ def avx2_checks(h: Host, needed: bool) -> list:
                   "The runtime is built for AVX2 and cannot run on this CPU." if has is False else "")]
 
 
-def finish(chip: Chip, h: Host, runtime: Runtime, wanted: list) -> Runtime:
+def finish(chip: ChipDraft, h: Host, runtime: RuntimeDraft, wanted: list) -> RuntimeDraft:
     """Keep the wanted variants that the index has for this machine; a failed check of the chip leaves none."""
     have = h.variants(runtime.vendor)
     for variant in wanted:
@@ -214,20 +260,20 @@ def finish(chip: Chip, h: Host, runtime: Runtime, wanted: list) -> Runtime:
 
 # ---------------------------------------------------------------- CPU
 
-def scan_cpu(h: Host) -> Chip:
+def scan_cpu(h: Host) -> ChipDraft:
     x86 = h.arch == "x86_64"
     model = h.s.device_model() or h.s.cpu_model()  # ARM's /proc/cpuinfo has no model name: the board's is the useful one
-    chip = Chip("CPU", True, f"{model} ({h.arch})" if model not in ("", h.arch) else f"{h.arch} CPU", docs=f"{DOCS}/CPU/")
+    chip = ChipDraft("CPU", True, f"{model} ({h.arch})" if model not in ("", h.arch) else f"{h.arch} CPU", docs=f"{DOCS}/CPU/")
     libs = ("libstdc++.so.6",) + (("libgomp.so.1",) if x86 else ())
     chip.checks = system_checks(h, (2, 29), (20, 4), libs, avx2=True)
-    chip.runtimes = [finish(chip, h, Runtime("cpu"), [None])]
+    chip.runtimes = [finish(chip, h, RuntimeDraft("cpu"), [None])]
     return chip
 
 
 # ---------------------------------------------------------------- Intel
 
-def scan_intel(h: Host) -> Chip:
-    chip = Chip("Intel", docs=f"{DOCS}/Intel/")
+def scan_intel(h: Host) -> ChipDraft:
+    chip = ChipDraft("Intel", docs=f"{DOCS}/Intel/")
     if h.arch != "x86_64":
         return chip
     gpu = h.pci_count("8086", ("03",))
@@ -245,7 +291,7 @@ def scan_intel(h: Host) -> Chip:
         if npu and not h.s.exists("/dev/accel/accel0"):
             chip.checks.append(Check("NPU driver", "warn", "no /dev/accel/accel0: the runtime will use the CPU",
                                      "Install https://github.com/intel/linux-npu-driver (Ubuntu 22.04+, kernel 6.6+)."))
-    chip.runtimes = [finish(chip, h, Runtime("intel"), [None])]
+    chip.runtimes = [finish(chip, h, RuntimeDraft("intel"), [None])]
     return chip
 
 
@@ -354,8 +400,8 @@ def nvidia_flavor(h: Host) -> str:
     return ""
 
 
-def scan_nvidia(h: Host) -> Chip:
-    chip = Chip("NVIDIA", docs=f"{DOCS}/NVIDIA/")
+def scan_nvidia(h: Host) -> ChipDraft:
+    chip = ChipDraft("NVIDIA", docs=f"{DOCS}/NVIDIA/")
     flavor = nvidia_flavor(h)
     no_pci = False
     if flavor == "jetson":
@@ -367,13 +413,13 @@ def scan_nvidia(h: Host) -> Chip:
         no_pci = True
     else:
         return chip
-    ort, trt = Runtime("nvidia-ort"), Runtime("nvidia-trt")
+    ort, trt = RuntimeDraft("nvidia-ort"), RuntimeDraft("nvidia-trt")
     chip.runtimes = [ort, trt]
     smi = Smi([], (), ())
     if flavor != "jetson":  # Jetson's nvidia-smi is limited or absent: JetPack provides the driver
         smi = query_smi(h)
         if smi.error and no_pci:  # only the tool was there, no card behind it
-            return Chip("NVIDIA", docs=chip.docs)
+            return ChipDraft("NVIDIA", docs=chip.docs)
         if smi.error:
             ids = ", ".join(f"10de:{d.device}" for d in h.pci if d.vendor == "10de" and d.pci_class.startswith("03"))
             chip.hardware = chip.hardware or f"NVIDIA GPU (PCI {ids})"
@@ -386,13 +432,13 @@ def scan_nvidia(h: Host) -> Chip:
     return finish_nvidia(chip, h, nvidia_builds(h, "nvidia-ort", flavor, smi, sm, ort), nvidia_builds(h, "nvidia-trt", flavor, smi, sm, trt))
 
 
-def finish_nvidia(chip: Chip, h: Host, ort_usable: list, trt_usable: list) -> Chip:
+def finish_nvidia(chip: ChipDraft, h: Host, ort_usable: list, trt_usable: list) -> ChipDraft:
     for runtime, usable in zip(chip.runtimes, (ort_usable, trt_usable)):
         runtime.usable = [] if chip.problems else usable
     return chip
 
 
-def nvidia_builds(h: Host, vendor: str, flavor: str, smi: Smi, sm: int, runtime: Runtime) -> list:
+def nvidia_builds(h: Host, vendor: str, flavor: str, smi: Smi, sm: int, runtime: RuntimeDraft) -> list:
     """Check every indexed variant of this machine's platform; fill runtime.rejected/notes; return the usable ones, best first."""
     usable = []
     if not h.variants(vendor):
@@ -449,8 +495,8 @@ def reject_nvidia(h: Host, vendor: str, flavor: str, smi: Smi, sm: int, match: r
 
 # ---------------------------------------------------------------- Hailo
 
-def scan_hailo(h: Host) -> Chip:
-    chip = Chip("Hailo", docs=f"{DOCS}/Hailo/")
+def scan_hailo(h: Host) -> ChipDraft:
+    chip = ChipDraft("Hailo", docs=f"{DOCS}/Hailo/")
     if h.os != "linux":
         return chip
     nodes = [n for n in h.s.listdir("/sys/class/hailo_chardev")]
@@ -489,14 +535,14 @@ def scan_hailo(h: Host) -> Chip:
             chip.checks.append(Check("driver = HailoRT", "fail", f"driver {fmt(driver)} but HailoRT {fmt(cli)}",
                                      "Install the same version of hailort and hailort-pcie-driver; each runtime bundles its own libhailort."))
     chip.checks += system_checks(h, (2, 29), (20, 4), ("libgomp.so.1", "libatomic.so.1"))
-    chip.runtimes = [finish(chip, h, Runtime("hailo"), [f"hailort{fmt(cli)}"] if cli in known else [])]
+    chip.runtimes = [finish(chip, h, RuntimeDraft("hailo"), [f"hailort{fmt(cli)}"] if cli in known else [])]
     return chip
 
 
 # ---------------------------------------------------------------- DeepX
 
-def scan_deepx(h: Host) -> Chip:
-    chip = Chip("DeepX", docs=f"{DOCS}/DEEPX/")
+def scan_deepx(h: Host) -> ChipDraft:
+    chip = ChipDraft("DeepX", docs=f"{DOCS}/DEEPX/")
     if h.os != "linux":
         return chip
     nodes = [n for n in h.s.listdir("/dev") if n.startswith("dxrt")]
@@ -532,7 +578,7 @@ def scan_deepx(h: Host) -> Chip:
     variant = f"ubuntu{ubuntu(h.ubuntu)}-dxrt{found[1]}" if h.ubuntu and found and ok else None
     if found and ok and not h.ubuntu:
         chip.checks.append(Check("OS", "fail", "the runtime is built per Ubuntu version (20.04, 22.04, 24.04)", "Use one of these Ubuntu versions."))
-    chip.runtimes = [finish(chip, h, Runtime("deepx"), [variant] if variant else [])]
+    chip.runtimes = [finish(chip, h, RuntimeDraft("deepx"), [variant] if variant else [])]
     return chip
 
 
@@ -543,20 +589,20 @@ SCANNERS: tuple = (scan_cpu, scan_intel, scan_nvidia, scan_hailo, scan_deepx)
 
 def scan(system: System, index: list) -> Report:
     if system.os not in ("linux", "windows"):
-        return Report(system.os, False, [], supported=False,
+        return Report(system.os, False, (), supported=False,
                       reason=f"cannot scan {system.os}: OAAX 2.0 runtimes exist for Linux and Windows only")
     h = Host(system, index)
     machine = f"{h.os_label} ({h.os}-{h.arch})" + (f", glibc {fmt(system.glibc())}" if system.glibc() and h.os == "linux" else "") \
         + (f", kernel {system.kernel}" if h.os == "linux" else "")
-    return Report(machine, system.which("docker") is not None, [scan_chip(h, s) for s in SCANNERS])
+    return Report(machine, system.which("docker") is not None, tuple(scan_chip(h, s) for s in SCANNERS))
 
 
 def scan_chip(h: Host, scanner: Callable) -> Chip:
     try:
-        return scanner(h)
+        return scanner(h).freeze()
     except Exception as exc:  # a probe bug must not hide the other chips
         name = scanner.__name__.removeprefix("scan_").upper()
-        return Chip(name, True, "", [Check("scan", "fail", f"{type(exc).__name__}: {exc}")])
+        return ChipDraft(name, True, "", [Check("scan", "fail", f"{type(exc).__name__}: {exc}")]).freeze()
 
 
 def to_dict(report: Report) -> dict:
@@ -569,10 +615,10 @@ def to_dict(report: Report) -> dict:
         "machine": report.machine, "docker": report.docker, "supported": report.supported, "reason": report.reason,
         "chips": [{
             "id": c.name.lower(), "name": c.name, "status": c.status, "hardware": c.hardware, "docs": c.docs,
-            "checks": [vars(k) for k in c.checks],
+            "checks": [dict(vars(k)) for k in c.checks],
             "runtimes": [{"vendor": r.vendor, "ready": r.ready, "usable": list(r.usable), "recommended": r.recommended,
-                          "rejected": [{"variant": k, "reason": v} for k, v in r.rejected.items()],
-                          "notes": [{"variant": k, "note": v} for k, v in r.notes.items()]}
+                          "rejected": [dict(vars(x)) for x in r.rejected],
+                          "notes": [dict(vars(x)) for x in r.notes]}
                          for r in c.runtimes],
         } for c in report.chips],
     }
@@ -605,10 +651,9 @@ def runtime_lines(runtime: Runtime, chip: Chip) -> list:
     for i, variant in enumerate(runtime.usable):
         command = f"oaax-manager fetch runtime {runtime.vendor}" + (f" --variant {variant}" if variant else "")
         out.append(f"    {'->' if i == 0 else '  '} {command}" + ("   (recommended)" if i == 0 and len(runtime.usable) > 1 else ""))
-        if variant in runtime.notes:
-            out.append(f"         note: {runtime.notes[variant]}")
+        out += [f"         note: {n.note}" for n in runtime.notes if n.variant == variant]
     if chip.found and not runtime.usable and not chip.problems and not runtime.rejected:
         out.append(f"    -- {runtime.vendor}: no build fits")
-    for variant, why in ({} if runtime.usable else runtime.rejected).items():  # the reasons matter when nothing is usable; kept in --json
-        out.append(f"    -- {' '.join(filter(None, (runtime.vendor, variant)))}: {why}")
+    for r in () if runtime.usable else runtime.rejected:  # the reasons matter when nothing is usable; kept in --json
+        out.append(f"    -- {' '.join(filter(None, (runtime.vendor, r.variant)))}: {r.reason}")
     return out

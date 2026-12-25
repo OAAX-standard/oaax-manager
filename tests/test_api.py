@@ -4,8 +4,8 @@ import pytest
 from conftest import entry, make_tar
 
 import oaax_manager
-from oaax_manager import api, cli
-from oaax_manager.index import load_index
+from oaax_manager import _api as api, _cli as cli
+from oaax_manager._index import load_index
 
 
 @pytest.fixture
@@ -264,7 +264,7 @@ def test_scan_never_raises_for_an_unsupported_os(monkeypatch, store):
 
     monkeypatch.setattr(api, "System", lambda: Fake(os="macos"))
     report = api.scan(index=store)
-    assert not report.supported and "Linux and Windows" in report.reason and report.runtimes == []
+    assert not report.supported and "Linux and Windows" in report.reason and report.runtimes == ()
 
 
 def test_cli_is_a_layer_over_the_api(store_path, tmp_path, monkeypatch, capsys):
@@ -282,7 +282,7 @@ def test_exit_codes_tell_the_failures_apart(store_path, tmp_path, capsys):
     main = lambda *a: cli.main(["--index", str(store_path), *a])  # noqa: E731
     assert main("fetch", "runtime", "nope", "-o", str(tmp_path)) == 3  # nothing matches
     assert main("fetch", "runtime", "nvidia", "-o", str(tmp_path)) == 3  # several match
-    assert main("list", "--vendor", "nope") == 2  # a request that makes no sense
+    assert main("list", "--vendor", "nope") == 3  # the index holds no such thing
     with pytest.raises(SystemExit) as usage:
         main("fetch")  # the kind is required
     assert usage.value.code == 2  # argparse
@@ -380,3 +380,42 @@ def test_help_names_the_vendors_of_this_release(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     assert "vendors in this release: cpu, deepx, hailo, intel, nvidia-ort, nvidia-trt" in " ".join(capsys.readouterr().out.split())
+
+
+def test_scan_results_are_frozen_and_hold_no_mutable_containers():
+    """A released shape is a contract: readers cannot change a result, and every part is a named record that can grow fields."""
+    import dataclasses
+
+    report = oaax_manager.scan()
+    values = [report, *report.chips, *report.runtimes]
+    values += [c for chip in report.chips for c in chip.checks] + [x for r in report.runtimes for x in (*r.rejected, *r.notes)]
+    for value in values:
+        assert value.__dataclass_params__.frozen
+        assert not any(isinstance(getattr(value, f.name), (list, dict, set)) for f in dataclasses.fields(value))
+    hash(report)
+
+
+def test_every_module_but_the_package_is_private():
+    import pkgutil
+
+    assert [m.name for m in pkgutil.iter_modules(oaax_manager.__path__) if not m.name.startswith("_")] == []
+
+
+@pytest.mark.parametrize("argv", [
+    ["list", "--vendor", "nope"], ["list", "--vendor", "nope", "--json"], ["list", "--kind", "nope", "--summary"],
+    ["scan", "nope"], ["fetch", "runtime", "nope"],
+])
+def test_something_the_index_does_not_hold_is_always_exit_3(argv, capsys):
+    assert cli.main(argv) == 3
+
+
+def test_deepx_toolchain_is_chosen_per_dxrt_version():
+    """A model loads only in a DX-RT at least as new as its compiler's: the newer toolchain must not be picked silently."""
+    with pytest.raises(oaax_manager.ResolveError, match="dxrt3.3.2, dxrt3.5.0"):
+        oaax_manager.resolve("toolchain", "deepx")
+    assert oaax_manager.resolve("toolchain", "deepx", variant="dxrt3.3.2").version == "2.0.0"
+    assert oaax_manager.resolve("toolchain", "deepx", variant="dxrt3.5.0").version == "2.1.1"
+    index = oaax_manager.load_index()
+    for runtime in (a for a in index if a.vendor == "deepx" and a.kind == "runtime" and a.os == "linux"):
+        match = api.toolchain_variant(index, "deepx", runtime.variant)
+        assert match and runtime.variant.endswith(match) and oaax_manager.resolve("toolchain", "deepx", variant=match).version == runtime.version
